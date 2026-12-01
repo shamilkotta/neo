@@ -142,6 +142,7 @@ describe("memory", () => {
         tool: "remember",
         args: {
           text: "The person's dog is called Biscuit",
+          basis: "person",
           inclusion: "essential",
         },
       },
@@ -166,10 +167,14 @@ describe("memory", () => {
         args: {
           memoryId: "person_name",
           text: "The person's name is Shamil",
+          basis: "person",
           inclusion: "essential",
         },
       },
-      { tool: "remember", args: { text: "The person's name is Shamil" } },
+      {
+        tool: "remember",
+        args: { text: "The person's name is Shamil", basis: "person" },
+      },
       { text: "noted" },
     ]);
     await send("my name is Shamil");
@@ -185,7 +190,10 @@ describe("memory", () => {
 
   test("memories staged in an interrupted turn are dropped", async () => {
     await script([
-      { tool: "remember", args: { text: "should not be kept" } },
+      {
+        tool: "remember",
+        args: { text: "should not be kept", basis: "inferred" },
+      },
       { gate: "never" },
     ]);
     await send("remember something then hang");
@@ -200,6 +208,84 @@ describe("memory", () => {
     await neo.act("POST", "/stop");
     await idle(neo);
     expect(await memories()).toEqual([]);
+  });
+});
+
+describe("dreaming", () => {
+  const memories = async () =>
+    (await neo.call("GET", "/test/memories", Memories)).memories;
+  const dreamNow = async () => {
+    await neo.act("POST", "/test/schedules/dream/due");
+    await neo.act("POST", "/test/wake");
+  };
+
+  test("a dream corrects a wrong memory from the history and its wiki index reaches the next prompt", async () => {
+    await script([
+      {
+        tool: "remember",
+        args: { text: "The person's dog is called Rex", basis: "inferred" },
+      },
+      { text: "noted" },
+    ]);
+    await send("my dog is called Biscuit");
+    await idle(neo);
+    const [wrong] = await memories();
+    await script([
+      {
+        tool: "remember",
+        args: {
+          memoryId: wrong?.id ?? "",
+          text: "The person's dog is called Biscuit",
+          basis: "checked",
+        },
+      },
+      {
+        tool: "write",
+        args: {
+          path: "/memory/index.md",
+          content: "- [Biscuit](pets.md): the person's dog\n",
+        },
+      },
+      {
+        tool: "write",
+        args: {
+          path: "/memory/pets.md",
+          content: "# Pets\n\nBiscuit, a dog.\n",
+        },
+      },
+      { text: "Corrected the dog's name; started a pets page." },
+    ]);
+    await dreamNow();
+    await until(
+      async () => (await memories())[0]?.basis === "checked",
+      10_000,
+      "the dream's changes committed",
+    );
+    const [fixed] = await memories();
+    expect(fixed).toMatchObject({
+      id: wrong?.id,
+      text: "The person's dog is called Biscuit",
+      basis: "checked",
+    });
+    expect(fixed?.checkedAt).not.toBeNull();
+    expect(await answers(neo)).toEqual(["noted"]);
+
+    await script([{ recall: "ok" }]);
+    await send("hello again");
+    await idle(neo);
+    const { seen } = await neo.call("GET", "/test/seen", Seen);
+    expect(seen.at(-1)).toContain("[Biscuit](pets.md)");
+  });
+
+  test("the nightly dream skips when nothing is new", async () => {
+    const { due } = await neo.call(
+      "POST",
+      "/test/schedules/dream/due",
+      Type.Object({ due: Type.String() }),
+    );
+    await neo.act("POST", "/test/wake");
+    const { runs } = await neo.call("GET", `/test/schedules/${due}/runs`, Runs);
+    expect(runs).toEqual([{ status: "skipped", reason: "nothing_new" }]);
   });
 });
 
@@ -547,25 +633,23 @@ describe("bounded memory", () => {
     await send("something else");
     await idle(neo);
     await script([
-      { tool: "history_search", args: { query: "wif fridg" } },
+      { tool: "recall", args: { query: "wif fridg" } },
       { text: "found" },
     ]);
     await send("search history");
     await idle(neo);
-    const tool = (await toolResults(neo)).find(
-      (i) => i.name === "history_search",
-    );
+    const tool = (await toolResults(neo)).find((i) => i.name === "recall");
     const found = parseJson(
       Type.Object({
-        results: Type.Array(
+        history: Type.Array(
           Type.Object({ role: Type.String(), excerpt: Type.String() }),
         ),
       }),
       tool?.output ?? "",
     );
-    expect(found.results.length).toBe(1);
-    expect(found.results[0]).toMatchObject({ role: "assistant" });
-    expect(found.results[0]?.excerpt).toContain("fridge");
+    expect(found.history.length).toBe(1);
+    expect(found.history[0]).toMatchObject({ role: "assistant" });
+    expect(found.history[0]?.excerpt).toContain("fridge");
   });
 
   test("whole-file reads over the cap are refused with a clear message", async () => {

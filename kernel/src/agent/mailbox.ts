@@ -100,6 +100,7 @@ export type SendInput = MessageOrigin & {
 export interface MailboxHooks {
   conversation(): Promise<Conversation>;
   beforeWork(): Promise<void>;
+  settle(tx: SqliteExecutor, turnId: string, completed: boolean): Promise<void>;
   turnSettled(turn: Turn, messages: MailboxMessage[]): Promise<void>;
   cancelled(messageId: string): Promise<void>;
   paused(): Promise<boolean>;
@@ -565,6 +566,7 @@ export class Mailbox {
         time,
         turnId,
       );
+      await this.hooks.settle(tx, turnId, status === "completed");
       await tx.run(
         `UPDATE neo_mailbox SET status = ?, error = ?, settled_at = ? WHERE turn_id = ? AND steered = 0 AND status IN ('starting', 'running')`,
         status,

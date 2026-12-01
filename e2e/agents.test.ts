@@ -91,7 +91,10 @@ describe("agents", () => {
     expect(await answersOf("neo")).toEqual(["neo done"]);
     expect(await answersOf("helper")).toEqual(["helper done"]);
     const schedules = await b.call("GET", "/schedules", Schedules);
-    expect(schedules.schedules.map((s) => s.system)).toEqual(["heartbeat"]);
+    expect(schedules.schedules.map((s) => s.system)).toEqual([
+      "dream",
+      "heartbeat",
+    ]);
   });
 
   test("the profile reaches the agent's prompt; the list shows who is working", async () => {

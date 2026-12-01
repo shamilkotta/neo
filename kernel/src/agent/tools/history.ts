@@ -11,33 +11,9 @@ export function historyTools(services: ToolServices) {
     services.history.sync(await services.conversation());
   return [
     defineTool({
-      name: "history_search",
-      description:
-        "Search your whole conversation history with the person, including messages from before a compaction that you no longer see. Every term must appear (words match by prefix, case-insensitive). Returns excerpts, newest first, and a cursor; use history_read for the full text.",
-      parameters: Type.Object({
-        query: Type.String({ minLength: 1, maxLength: 500 }),
-        before: Type.Optional(
-          Type.Number({ description: "A cursor from an earlier result" }),
-        ),
-        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 20 })),
-      }),
-      replay: "safe",
-      execute: async (args) => {
-        await ready();
-        const results = await services.history.search(args.query, {
-          ...(args.before !== undefined ? { before: args.before } : {}),
-          limit: args.limit ?? 8,
-        });
-        return json({
-          results,
-          nextCursor: results.at(-1)?.messageId ?? null,
-        });
-      },
-    }),
-    defineTool({
       name: "history_read",
       description:
-        "Read your conversation history. Give messageId (with offset for long text) to read one message, or before (a cursor) for older messages; nothing for the newest. Captured work steps list the tools called, never raw reasoning; continue them with workStepsOffset.",
+        "Read your conversation history, including what was summarized out of view. Give messageId (with offset for long text) to read one message, or before (a cursor) for older messages; nothing for the newest. Captured work steps list the tools called, never raw reasoning; continue them with workStepsOffset.",
       parameters: Type.Object({
         messageId: Type.Optional(Type.Number()),
         offset: Type.Optional(Type.Number({ minimum: 0 })),

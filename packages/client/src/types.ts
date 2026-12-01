@@ -361,6 +361,13 @@ export const MemoryOrigin = Type.Union([
 ]);
 export type MemoryOrigin = Static<typeof MemoryOrigin>;
 
+export const MemoryBasis = Type.Union([
+  Type.Literal("person"),
+  Type.Literal("checked"),
+  Type.Literal("inferred"),
+]);
+export type MemoryBasis = Static<typeof MemoryBasis>;
+
 export const MemoryOwnerKind = Type.Union([
   Type.Literal("agent"),
   Type.Literal("channel"),
@@ -373,11 +380,15 @@ export const Memory = Type.Object({
   ownerKind: MemoryOwnerKind,
   kind: MemoryKind,
   origin: MemoryOrigin,
+  basis: MemoryBasis,
+  sourceMessageId: Nullable(Type.Number()),
   userControlled: Type.Boolean(),
   revision: Type.Number(),
   text: Type.String(),
   createdAt: Type.Number(),
   updatedAt: Type.Number(),
+  checkedAt: Nullable(Type.Number()),
+  usedAt: Nullable(Type.Number()),
 });
 export type Memory = Static<typeof Memory>;
 

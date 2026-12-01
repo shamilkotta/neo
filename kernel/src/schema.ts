@@ -1,4 +1,5 @@
 import { AGENT_SCHEMA } from "./agent/agents";
+import { DREAMS_SCHEMA } from "./agent/dreams";
 import { REGISTRY_SCHEMA } from "./coordinator/registry";
 import { MAILBOX_SCHEMA } from "./agent/mailbox";
 import { MESSAGING_SCHEMA } from "./agent/messaging";
@@ -24,6 +25,7 @@ const AGENT_TABLES: ((tx: SqliteExecutor) => Promise<void>)[] = [
   MESSAGING_SCHEMA,
   SCHEDULES_SCHEMA,
   MEMORY_SCHEMA,
+  DREAMS_SCHEMA,
   HISTORY_SCHEMA,
   VFS_SCHEMA,
 ];

@@ -164,6 +164,13 @@ export class History {
     }));
   }
 
+  async latest() {
+    const row = await this.db.get<{ id: number | null }>(
+      `SELECT max(entry_id) AS id FROM neo_history`,
+    );
+    return row?.id ?? null;
+  }
+
   async message(messageId: number) {
     const row = await this.db.get<Row>(
       `SELECT entry_id, role, text, steps FROM neo_history WHERE entry_id = ?`,

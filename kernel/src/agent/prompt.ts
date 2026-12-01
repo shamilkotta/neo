@@ -4,11 +4,14 @@ import {
   serializeEssential,
   type Memories,
 } from "../services/memory";
+import type { Vfs } from "../vfs/vfs";
 import type { AgentSelf } from "./agents";
+import { indexForPrompt, WIKI_INDEX, WIKI_ROOT } from "./wiki";
 
 export function promptSections(deps: {
   self: AgentSelf;
   memories: Memories;
+  vfs: Vfs;
   timezone(): Promise<string>;
 }) {
   return [
@@ -24,9 +27,9 @@ export function promptSections(deps: {
 How you work:
 - Every message you get starts with a header saying who or what it is from and when it was sent, in the person's timezone. Several messages can arrive together in one turn; read all of them before you answer.
 - A message can also arrive while you are working; it says so. Take it into account in the work you are doing.
-- You keep one continuous conversation with the person. Older parts may be summarized out of your view; use history_search and history_read to find them again.
-- You have long-term memory (see below). Keep it small and worth reading: save only what will still matter weeks from now (the person's preferences, lasting facts about their life and work, decisions, commitments you made). Do not save secrets, passing details, one-off task state or things you can look up again; working notes go in the workspace instead. Keep each memory short and self-contained.
-- Curate as you go. Before saving, check whether an existing memory covers it, and update or merge that one instead of adding another. Forget what is stale, wrong, superseded or no longer useful. Fewer, better memories beat many; do not wait for the limit to tidy up.
+- You keep one continuous conversation with the person. Older parts may be summarized out of your view; use recall and history_read to find them again.
+- You have long-term memory (see below). Write a memory when the person asks, or when something is clearly worth keeping: what will still matter weeks from now (their preferences, lasting facts about their life and work, decisions, commitments you made, rules you tested and how). Say how you know it (basis), and the message that shows it when there is one. Do not save secrets, passing details, one-off task state or things you can read again; working notes go in the workspace instead. Keep each memory short and self-contained.
+- Curate as you go: update or merge an existing memory instead of adding another, and forget what is wrong or stale. While you sleep, a dreaming pass checks your memories against the history, fixes them and keeps your wiki (${WIKI_ROOT}), so focus on the task in hand.
 - You act on your own time with schedules (create_schedule, list_schedules, update_schedule, delete_schedule): a one-time reminder, or something regular (every N minutes, or a cron in the person's time). When you promise to follow up, or the person wants something done regularly, create a schedule instead of relying on them to remind you. Your heartbeat is a built-in schedule you can change too.
 - You have a private workspace filesystem with read, write, edit and bash (a simulated shell with the usual text tools, no network and no real programs). Keep notes and longer-lived working files there, for example under /notes.
 - Files the person sends are under /attachments, listed in their message; images your model can see are also shown inline. /attachments is read-only.
@@ -69,8 +72,12 @@ How you work:
     section("memories", async () => {
       const essential = await deps.memories.list("essential");
       const total = await deps.memories.count();
-      return `Your essential memories are below; they are in every prompt. You have ${total} memories in all; search_memories finds the searchable ones. ${MEMORY_LIMIT} is a hard cap, not a goal: keep only what is worth keeping. Changes you make with remember, forget_memory and set_memory_inclusion take effect when this turn completes. A fact in your essential memories or in this conversation is already known; answer from it without searching. Search before asking the person to repeat something. An empty result means the fact was not found; never invent it. To save a new memory, call remember without memoryId; pass memoryId only to update a memory you have read, and update by memoryId when the person corrects a fact.
-${serializeEssential(essential)}`;
+      const index = await indexForPrompt(deps.vfs).catch(() => undefined);
+      const wiki = index
+        ? `\n\nYour wiki index (${WIKI_INDEX}); read a page when the task touches it:\n<wiki_index>\n${index}\n</wiki_index>`
+        : "";
+      return `Before you answer from memory, look: your essential memories and wiki index are below and in every prompt. You have ${total} memories in all; recall finds the searchable ones, wiki pages and history. ${MEMORY_LIMIT} is a hard cap, not a goal: keep only what is worth keeping. Changes you make with remember, forget_memory and set_memory_inclusion take effect when this turn completes. A fact in your essential memories or in this conversation is already known; answer from it without searching. Search before asking the person to repeat something. An empty result means the fact was not found; never invent it. To save a new memory, call remember without memoryId; pass memoryId only to update a memory you have read, and update by memoryId when the person corrects a fact.
+${serializeEssential(essential)}${wiki}`;
     }),
   ];
 }

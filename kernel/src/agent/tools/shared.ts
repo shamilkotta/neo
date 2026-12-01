@@ -2,11 +2,13 @@ import type { Conversation } from "@earendil-works/pi-durable";
 import type { History } from "../../services/history";
 import type { Memories } from "../../services/memory";
 import type { Vfs } from "../../vfs/vfs";
+import { dreamKey, type Dreams } from "../dreams";
 import type { Mailbox } from "../mailbox";
 import type { Schedules } from "../schedules";
 
 export interface ToolServices {
   memories: Memories;
+  dreams: Dreams;
   history: History;
   mailbox: Mailbox;
   schedules: Schedules;
@@ -27,7 +29,9 @@ export function refuse(message: string): never {
   throw new ToolRefusal(message);
 }
 
-export async function turnId(services: ToolServices) {
+export async function stageKey(services: ToolServices, conversationId: number) {
+  const dream = await services.dreams.byConversation(conversationId);
+  if (dream) return dreamKey(dream);
   const turn = await services.mailbox.currentTurn();
   return turn
     ? turn.id

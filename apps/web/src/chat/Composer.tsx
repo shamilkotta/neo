@@ -1,13 +1,5 @@
 import { NeoApiError } from "@neo/client";
-import {
-  ArrowUp,
-  FileText,
-  ImagePlus,
-  Plus,
-  Square,
-  Upload,
-  X,
-} from "lucide-react";
+import { ArrowUp, FileText, ImagePlus, Plus, Upload, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -21,7 +13,7 @@ import {
 } from "react";
 import type { AgentSession } from "../state/agent";
 import { bytes, errorText } from "../lib/format";
-import { attempt, toast } from "../lib/toast";
+import { toast } from "../lib/toast";
 import { Spinner } from "../ui/Avatar";
 
 export interface ComposerHandle {
@@ -126,8 +118,6 @@ export function Composer({
       e.preventDefault();
       void submit();
     }
-    if (e.key === "Escape" && running && empty)
-      void attempt(() => session.client.stop());
   };
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -137,7 +127,6 @@ export function Composer({
     }
   };
 
-  const stop = () => void attempt(() => session.client.stop());
   return (
     <div className="mx-auto w-full max-w-[820px] px-3 pb-[max(10px,env(safe-area-inset-bottom))] sm:px-5 sm:pb-4">
       <div className="rounded-[22px] border border-line-strong bg-raised transition-[border-color,box-shadow] focus-within:border-[color-mix(in_srgb,var(--brand)_45%,transparent)] focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_14%,transparent)]">
@@ -194,32 +183,20 @@ export function Composer({
             }
             className="block max-h-[280px] min-h-8 flex-1 resize-none bg-transparent px-1.5 py-[5px] text-[14.5px] leading-[22px] outline-none placeholder:text-faint focus-visible:outline-none"
           />
-          {running && empty ? (
-            <button
-              type="button"
-              aria-label="Stop"
-              title="Stop (Esc)"
-              onClick={stop}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-transform active:scale-90"
-            >
-              <Square className="size-3 fill-current" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label={running ? "Queue" : "Send"}
-              title={running ? "Queue" : "Send"}
-              disabled={empty || sending}
-              onClick={() => void submit()}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-[transform,opacity] active:scale-90 disabled:opacity-20"
-            >
-              {sending ? (
-                <Spinner />
-              ) : (
-                <ArrowUp className="size-4" strokeWidth={2.4} />
-              )}
-            </button>
-          )}
+          <button
+            type="button"
+            aria-label={running ? "Queue" : "Send"}
+            title={running ? "Queue" : "Send"}
+            disabled={empty || sending}
+            onClick={() => void submit()}
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-[transform,opacity] active:scale-90 disabled:opacity-20"
+          >
+            {sending ? (
+              <Spinner />
+            ) : (
+              <ArrowUp className="size-4" strokeWidth={2.4} />
+            )}
+          </button>
         </div>
       </div>
     </div>

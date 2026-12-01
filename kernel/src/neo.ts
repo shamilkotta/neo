@@ -8,6 +8,8 @@ import {
   type Conversation,
   createRegistry,
   defineExtension,
+  type Extension,
+  section,
   Harness,
   type Wake,
   watchEvents,
@@ -49,10 +51,12 @@ import { Messaging } from "./agent/messaging";
 import { teamTools } from "./agent/tools/team";
 import { promptSections } from "./agent/prompt";
 import { historyTools } from "./agent/tools/history";
-import { memoryTools } from "./agent/tools/memory";
+import { dreamTools, memoryTools } from "./agent/tools/memory";
 import type { ToolServices } from "./agent/tools/shared";
 import { scheduleTools } from "./agent/tools/schedules";
-import { HEARTBEAT, Schedules } from "./agent/schedules";
+import { DREAM, HEARTBEAT, Schedules } from "./agent/schedules";
+import { Dreams } from "./agent/dreams";
+import { wikiHealth } from "./agent/wiki";
 import { agentApi } from "./api";
 import type { Address, AgentPorts } from "./host";
 import type { AgentConfig, AgentInit } from "./links";
@@ -84,6 +88,7 @@ export interface Live {
   vfs: Vfs;
   self: AgentSelf;
   memories: Memories;
+  dreams: Dreams;
   history: History;
   mailbox: Mailbox;
   messaging: Messaging;
@@ -119,6 +124,8 @@ export class NeoAgent {
   private arming: Promise<void> = Promise.resolve();
   private waking: Promise<void> | undefined;
   private configured: string | undefined;
+  private dreamExtension: Extension | undefined;
+  private memoryCommitted = false;
   private conversation_: Conversation | undefined;
   private config_: AgentConfig | undefined;
   private stale = true;
@@ -494,6 +501,14 @@ export class NeoAgent {
     for (let pass = 0; pass < 10; pass++) {
       const { runs, more } = await live.schedules.fire({
         send: (input) => this.send(input),
+        dream: async () => {
+          const outcome = await this.dream();
+          return "started" in outcome
+            ? "started"
+            : "running" in outcome
+              ? "running"
+              : outcome.skipped;
+        },
         idle: async () =>
           !(await live.self.get()).paused &&
           !(await live.mailbox.currentTurn()) &&
@@ -505,6 +520,17 @@ export class NeoAgent {
       if (runs.length > 0) this.changes.touch("schedules");
       if (!more) return;
     }
+  }
+
+  private async dream() {
+    if (!(await this.config()).model)
+      throw new SetupError("Add a model provider first (Settings → Providers)");
+    const outcome = await this.services().dreams.due();
+    if ("started" in outcome) {
+      this.changes.touch("memory");
+      await this.arm({ active: true });
+    }
+    return outcome;
   }
 
   async schedulesChanged() {
@@ -537,6 +563,9 @@ export class NeoAgent {
           model: config.model ?? null,
           thinkingLevel: config.thinking ?? null,
           cwd: "/",
+          ...(this.dreamExtension
+            ? { extensions: { remove: [this.dreamExtension] } }
+            : {}),
         },
         this.context,
       );
@@ -686,6 +715,10 @@ export class NeoAgent {
       {
         conversation: () => this.conversation(),
         beforeWork: () => this.arm({ active: true }),
+        settle: async (tx, turnId, completed) => {
+          if ((await memories.finish(tx, turnId, completed)) > 0)
+            this.memoryCommitted = true;
+        },
         turnSettled: (turn, messages) => this.turnSettled(turn, messages),
         cancelled: (messageId) =>
           this.services()
@@ -728,11 +761,36 @@ export class NeoAgent {
       (instance) => this.host.peers(instance),
       this.now,
     );
+    const dreams = new Dreams(
+      db,
+      {
+        harness,
+        history,
+        memories,
+        mainConversation: () => this.conversation(),
+        agent: async () => {
+          const config = await this.config();
+          return {
+            model: config.model ?? null,
+            thinkingLevel: config.thinking ?? null,
+            cwd: "/",
+            extensions: [files, memoryExtension, dreamExtension],
+          };
+        },
+        health: () => wikiHealth(vfs),
+        settled: async () => {
+          this.changes.touch("memory");
+          await this.arm();
+        },
+      },
+      this.now,
+    );
     this.live = {
       harness,
       vfs,
       self,
       memories,
+      dreams,
       history,
       mailbox,
       messaging,
@@ -740,8 +798,9 @@ export class NeoAgent {
       watches: [],
     };
 
-    const tools: ToolServices = {
+    const services: ToolServices = {
       memories,
+      dreams,
       history,
       mailbox,
       schedules,
@@ -751,31 +810,46 @@ export class NeoAgent {
       vfs: withShared,
       now: this.now,
     };
-    registry.install(
-      defineExtension({
-        name: "files",
-        tools: [
-          createReadTool(),
-          createWriteTool(),
-          sizedEdit(createEditTool(), withShared),
-          createBashTool(),
-        ],
-      }),
-    );
+    const files = defineExtension({
+      name: "files",
+      tools: [
+        createReadTool(),
+        createWriteTool(),
+        sizedEdit(createEditTool(), withShared),
+        createBashTool(),
+      ],
+    });
+    const memoryExtension = defineExtension({
+      name: "memory",
+      tools: [...memoryTools(services), ...historyTools(services)],
+    });
+    const dreamExtension = defineExtension({
+      name: "dream",
+      sections: [
+        section("dreaming", async () => {
+          const { profile } = await self.get();
+          return `You are ${profile.name}, a persistent personal agent, in your dreaming pass: offline memory consolidation between conversations. The person's timezone is ${await this.timezone().catch(() => "UTC")}. Work only on your memory and wiki; you cannot message anyone. History is the ground truth: never record what it does not support.`;
+        }),
+      ],
+      tools: dreamTools(services),
+    });
+    this.dreamExtension = dreamExtension;
+    registry.install(files);
+    registry.install(memoryExtension);
+    registry.install(dreamExtension);
     registry.install(
       defineExtension({
         name: "neo",
         sections: promptSections({
           self,
           memories,
+          vfs: agentVfs,
           timezone: () => this.timezone(),
         }),
         tools: [
-          ...memoryTools(tools),
-          ...historyTools(tools),
-          ...scheduleTools(tools),
-          ...fileTools(tools),
-          ...askTools(tools),
+          ...scheduleTools(services),
+          ...fileTools(services),
+          ...askTools(services),
           ...teamTools({
             me,
             agents: () => this.link().agents(),
@@ -800,11 +874,10 @@ export class NeoAgent {
 
     await this.watch();
     await mailbox.recover();
-    await schedules.ensureSystem(
-      "heartbeat",
-      HEARTBEAT,
-      await this.timezone().catch(() => "UTC"),
-    );
+    await dreams.recover();
+    const timezone = await this.timezone().catch(() => "UTC");
+    await schedules.ensureSystem("heartbeat", HEARTBEAT, timezone);
+    await schedules.ensureSystem("dream", DREAM, timezone);
     harness.resume();
     await this.arm();
     this.changes.touch("status");
@@ -836,12 +909,11 @@ export class NeoAgent {
   private async turnSettled(turn: Turn, messages: MailboxMessage[]) {
     const live = this.services();
     await live.messaging.turnSettled(turn, messages).catch(() => {});
-    const applied = await live.memories.finish(
-      turn.id,
-      turn.status === "completed",
-    );
     await live.history.sync(await this.conversation()).catch(() => {});
-    if (applied > 0) this.changes.touch("memory");
+    if (this.memoryCommitted) {
+      this.memoryCommitted = false;
+      this.changes.touch("memory");
+    }
     await this.arm();
   }
 
@@ -853,6 +925,7 @@ export class NeoAgent {
     this.conversation_ = undefined;
     this.configured = undefined;
     live.mailbox.close();
+    live.dreams.close();
     for (const watch of live.watches) await watch.stop().catch(() => {});
     await live.harness.close(this.context).catch(() => {});
     await this.setAlarm(undefined).catch(() => {});

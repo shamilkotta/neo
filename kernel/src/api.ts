@@ -308,8 +308,7 @@ function testApi(neo: NeoAgent, test: TestHooks) {
     async (c) => {
       const { schedules } = live();
       const id = c.req.valid("param").id;
-      const scheduleId =
-        id === "heartbeat" ? (await schedules.system("heartbeat"))?.id : id;
+      const scheduleId = (await schedules.system(id))?.id ?? id;
       const ago = c.req.valid("query").ago ?? 1;
       if (!scheduleId || !(await schedules.dueNow(scheduleId, ago)))
         throw new HttpError(404, "No such schedule");

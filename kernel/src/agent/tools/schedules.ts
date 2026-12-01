@@ -35,12 +35,16 @@ const fields = {
     }),
   ),
   everyMinutes: Type.Optional(
-    Type.Integer({ minimum: 5, description: "Repeat at this interval." }),
+    Type.Integer({
+      minimum: 5,
+      description:
+        "Repeat at a fixed interval of minutes. For anything on the calendar (daily, weekdays, a weekday at a time) use cron: intervals don't follow daylight saving.",
+    }),
   ),
   cron: Type.Optional(
     Type.String({
       description:
-        'Repeat on a five-field cron in local time, e.g. "0 9 * * 1" (Mondays 09:00).',
+        'Repeat on a five-field cron (minute hour day month weekday) in local time. Day and weekday must both match: "0 15 * * 5" Fridays 15:00, "0 17 * * 1-5" weekdays 17:00, "0 9 * * 1#1" first Monday, "0 9 L * *" last day of the month.',
     }),
   ),
   window: Type.Optional(
@@ -57,7 +61,7 @@ const fields = {
   missed: Type.Optional(
     Type.Union([Type.Literal("run"), Type.Literal("skip")], {
       description:
-        "If the host was down at the time: run once late (default) or skip to the next time.",
+        "If the host was down at the time: run once late (default) or skip when closer to the next time than to the missed one.",
     }),
   ),
   quiet: Type.Optional(

@@ -64,8 +64,10 @@ export const SCHEDULES_SCHEMA = async (tx: SqliteExecutor) => {
 export const QUIET_REPLY = "QUIET_OK";
 
 export const HEARTBEAT_PROMPT = `This is your periodic heartbeat; nobody sent a message.
-Look at what you know: your memories, your schedules (list_schedules), files you keep for yourself (for example /notes), and anything you promised to follow up on.
+Look at your memories and files you keep for yourself (for example /notes) for anything due now that no schedule covers.
 If something needs doing now, do it, and say briefly what you did or what the person should know.
+Don't pick up past conversations: an offer or question the person didn't answer is not a request.
+Your schedules (list_schedules) fire on their own: never do their work here. Only fix them: missing, wrong, or no longer needed.
 If something should happen regularly, create a schedule for it instead of relying on the heartbeat.`;
 
 export const HEARTBEAT: ScheduleInput = {
@@ -78,6 +80,19 @@ export const HEARTBEAT: ScheduleInput = {
   quiet: true,
   enabled: true,
 };
+
+export const DREAM: ScheduleInput = {
+  name: "Dreaming",
+  prompt:
+    "Check memories against the history, consolidate them and keep the wiki.",
+  cron: "30 3 * * *",
+  whenBusy: "queue",
+  missed: "run",
+  quiet: true,
+  enabled: true,
+};
+
+export type DreamOutcome = "started" | "running" | "nothing_new";
 
 export const SCHEDULE_LIMIT = 100;
 export const MIN_INTERVAL_MINUTES = 5;
@@ -117,6 +132,7 @@ interface Row {
 
 export interface ScheduleDelivery {
   send(input: SendInput): Promise<MailboxMessage>;
+  dream(): Promise<DreamOutcome>;
   idle(): Promise<boolean>;
   waiting(messageId: string): Promise<boolean>;
   timezone(): Promise<string>;
@@ -318,11 +334,8 @@ export class Schedules {
       try {
         const run = await this.fireOne(row, row.next_at, delivery, personTz);
         if (run) runs.push(run);
-      } catch {
-        await this.db.run(
-          `UPDATE neo_schedules SET next_at = NULL, enabled = 0 WHERE id = ?`,
-          row.id,
-        );
+      } catch (error) {
+        runs.push(await this.recordCrash(row, row.next_at, error));
       }
     }
     return { runs, more: due.length > BATCH };
@@ -343,7 +356,11 @@ export class Schedules {
     let status: ScheduleRun["status"] = "sent";
     let reason: string | null = null;
     let message: MailboxMessage | undefined;
-    if (recurring && schedule.missed === "skip" && late > GRACE_MS)
+    if (
+      recurring &&
+      schedule.missed === "skip" &&
+      late > graceFor(schedule, row.anchor_at, dueAt, timezone)
+    )
       reason = "missed";
     else if (
       recurring &&
@@ -360,7 +377,19 @@ export class Schedules {
     )
       reason = "previous_pending";
     if (reason) status = "skipped";
-    else {
+    else if (row.system === "dream") {
+      try {
+        const outcome = await delivery.dream();
+        if (outcome !== "started") {
+          status = "skipped";
+          reason = outcome;
+        }
+      } catch (error) {
+        status = "failed";
+        reason =
+          error instanceof Error ? error.message.slice(0, 300) : String(error);
+      }
+    } else {
       try {
         message = await delivery.send({
           source: "schedule",
@@ -390,7 +419,8 @@ export class Schedules {
       timezone,
       false,
     );
-    const delay = status === "failed" ? RETRY_MS[row.failures] : undefined;
+    const retry = status === "failed" || (!recurring && reason === "busy");
+    const delay = retry ? RETRY_MS[row.failures] : undefined;
     if (delay !== undefined) {
       const at = time + delay;
       next = next === null ? at : Math.min(next, at);
@@ -441,6 +471,41 @@ export class Schedules {
     };
   }
 
+  private async recordCrash(row: Row, dueAt: number, error: unknown) {
+    const time = this.now();
+    const runId = ulid(time);
+    const delay = RETRY_MS[row.failures];
+    const reason = `${error instanceof Error ? error.message.slice(0, 300) : String(error)} (${delay === undefined ? "turned off" : "trying again"})`;
+    await this.db.transaction(async (tx) => {
+      await tx.run(
+        `UPDATE neo_schedules SET next_at = ?, failures = failures + 1, enabled = ? WHERE id = ? AND next_at = ?`,
+        delay === undefined ? null : time + delay,
+        delay === undefined ? 0 : 1,
+        row.id,
+        dueAt,
+      );
+      await tx.run(
+        `INSERT INTO neo_schedule_runs (id, schedule_id, due_at, fired_at, status, reason, message_id)
+         VALUES (?, ?, ?, ?, 'failed', ?, NULL) ON CONFLICT (schedule_id, due_at) DO UPDATE
+         SET fired_at = excluded.fired_at, reason = excluded.reason`,
+        runId,
+        row.id,
+        dueAt,
+        time,
+        reason,
+      );
+    });
+    return {
+      id: runId,
+      scheduleId: row.id,
+      dueAt,
+      firedAt: time,
+      status: "failed" as const,
+      reason,
+      messageId: null,
+    };
+  }
+
   private async anchor(id: string) {
     const row = await this.db.get<{ a: number }>(
       `SELECT anchor_at AS a FROM neo_schedules WHERE id = ?`,
@@ -478,25 +543,51 @@ export function nextTime(
     const base = anchorAt || from;
     at = base + Math.max(1, Math.floor((from - base) / step) + 1) * step;
     if (schedule.window) at = intoWindow(at, schedule.window, tz);
-  } else {
-    at = cronNext(spec.expr, tz, from);
-    for (
-      let i = 0;
-      at !== null &&
-      schedule.window &&
-      !inWindow(schedule.window, at, tz) &&
-      i < 2000;
-      i++
-    )
-      at = cronNext(spec.expr, tz, at);
-  }
+  } else at = cronNextInWindow(spec.expr, tz, from, schedule.window);
   if (at !== null && schedule.endsAt !== null && at > schedule.endsAt)
     return null;
   return at;
 }
 
+function graceFor(
+  schedule: Schedule,
+  anchorAt: number,
+  dueAt: number,
+  timezone: string,
+) {
+  const following = nextTime(
+    { ...schedule, enabled: true, maxRuns: null, endsAt: null },
+    anchorAt,
+    dueAt,
+    timezone,
+    false,
+  );
+  return following === null
+    ? GRACE_MS
+    : Math.max(GRACE_MS, (following - dueAt) / 2);
+}
+
+function cronNextInWindow(
+  expr: string,
+  timezone: string,
+  after: number,
+  window: { start: string; end: string } | null,
+) {
+  let at = cronNext(expr, timezone, after);
+  if (!window) return at;
+  for (let i = 0; at !== null && i < 2000; i++) {
+    if (inWindow(window, at, timezone)) return at;
+    at = cronNext(expr, timezone, at);
+  }
+  return null;
+}
+
 function cronNext(expr: string, timezone: string, after: number) {
-  const next = new Cron(expr, { timezone, paused: true }).nextRun(
+  const next = new Cron(expr, {
+    timezone,
+    paused: true,
+    legacyMode: false,
+  }).nextRun(
     new Date(after),
   );
   return next ? next.getTime() : null;
@@ -603,6 +694,14 @@ function resolve(
     input.window === undefined ? (current?.window ?? null) : input.window;
   if (window && (!HHMM.test(window.start) || !HHMM.test(window.end)))
     throw new ScheduleError("window.start and window.end are HH:MM");
+  if (
+    spec.kind === "cron" &&
+    window &&
+    cronNextInWindow(spec.expr, tz, now, window) === null
+  )
+    throw new ScheduleError(
+      `cron "${spec.expr}" never fires inside ${window.start}-${window.end}`,
+    );
   const whenBusy = input.whenBusy ?? current?.whenBusy ?? "queue";
   if (whenBusy !== "queue" && whenBusy !== "skip")
     throw new ScheduleError("whenBusy is queue or skip");
