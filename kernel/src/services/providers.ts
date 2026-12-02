@@ -16,7 +16,7 @@ import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import type { ModelRef } from "@earendil-works/pi-durable";
-import type { SqliteDatabase, SqliteExecutor } from "../sql";
+import type { SqliteDatabase } from "../sql";
 import type { Secrets } from "./secrets";
 import {
   BuiltinKind,
@@ -31,17 +31,6 @@ import {
 } from "@neo/client";
 import { Value } from "typebox/value";
 export type { ProviderKind, CustomModel, ProviderConfig } from "@neo/client";
-
-export const PROVIDERS_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_providers (
-    id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    base_url TEXT,
-    models TEXT NOT NULL DEFAULT '[]',
-    env TEXT NOT NULL DEFAULT '{}',
-    created_at INTEGER NOT NULL
-  ) STRICT`);
-};
 
 interface ProviderRow {
   id: string;

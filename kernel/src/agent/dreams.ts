@@ -15,7 +15,7 @@ import {
   type Memories,
   type Memory,
 } from "../services/memory";
-import type { SqliteDatabase, SqliteExecutor } from "../sql";
+import type { SqliteDatabase } from "../sql";
 import { textOf } from "./mailbox";
 import { WIKI_INDEX, WIKI_ROOT, type WikiHealth } from "./wiki";
 interface DreamFields {
@@ -34,25 +34,6 @@ export type Dream =
       endedAt: number;
     } & DreamFields)
   | ({ status: "failed"; error: string; endedAt: number } & DreamFields);
-
-export const DREAMS_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_dreams (
-    id TEXT PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
-    conversation_id INTEGER NOT NULL,
-    submission_id INTEGER,
-    from_message_id INTEGER,
-    to_message_id INTEGER,
-    report TEXT,
-    error TEXT,
-    applied INTEGER NOT NULL DEFAULT 0,
-    started_at INTEGER NOT NULL,
-    ended_at INTEGER
-  ) STRICT`);
-  await tx.exec(
-    `CREATE UNIQUE INDEX neo_dreams_one_running ON neo_dreams (status) WHERE status = 'running'`,
-  );
-};
 
 const REVIEW_BATCH = 40;
 const context = BACKGROUND_CONTEXT;

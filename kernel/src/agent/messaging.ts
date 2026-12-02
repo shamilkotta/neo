@@ -11,35 +11,8 @@ import {
   type AgentMeta,
 } from "@neo/client";
 import type { Cells } from "../links";
-import type { SqliteDatabase, SqliteExecutor } from "../sql";
+import type { SqliteDatabase } from "../sql";
 import type { Mailbox } from "./mailbox";
-
-export const MESSAGING_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_sent (
-    id TEXT PRIMARY KEY,
-    recipients TEXT NOT NULL,
-    expects_reply INTEGER NOT NULL,
-    created_at INTEGER NOT NULL
-  ) STRICT`);
-  await tx.exec(`CREATE TABLE neo_replies (
-    sent_id TEXT NOT NULL,
-    from_id TEXT NOT NULL,
-    from_name TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    text TEXT NOT NULL,
-    at INTEGER NOT NULL,
-    PRIMARY KEY (sent_id, from_id)
-  ) STRICT`);
-  await tx.exec(`CREATE TABLE neo_inbox (
-    id TEXT PRIMARY KEY,
-    from_id TEXT NOT NULL,
-    from_name TEXT NOT NULL,
-    expects_reply INTEGER NOT NULL,
-    closed INTEGER NOT NULL DEFAULT 0,
-    mailbox_id TEXT,
-    created_at INTEGER NOT NULL
-  ) STRICT`);
-};
 
 export const MAX_RECIPIENTS = 32;
 export const RATE_PER_MINUTE = 30;
