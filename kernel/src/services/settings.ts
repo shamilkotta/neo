@@ -1,13 +1,7 @@
-import type { SqliteDatabase, SqliteExecutor } from "../sql";
+import type { SqliteDatabase } from "../sql";
 import { Value } from "typebox/value";
 import { parse, SettingsShape, type SettingsChange } from "@neo/client";
 export type { SettingsShape } from "@neo/client";
-
-export const SETTINGS_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(
-    `CREATE TABLE neo_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`,
-  );
-};
 
 const DEFAULTS: SettingsShape = {
   timezone: "UTC",

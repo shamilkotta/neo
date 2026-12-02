@@ -56,30 +56,6 @@ interface NodeRow {
   blob: BlobKey | null;
 }
 
-export const VFS_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE vfs_nodes (
-    path TEXT PRIMARY KEY,
-    parent TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('file', 'directory')),
-    size INTEGER NOT NULL,
-    mtime INTEGER NOT NULL,
-    chunks TEXT NOT NULL,
-    blob TEXT
-  ) STRICT`);
-  await tx.exec(`CREATE INDEX vfs_nodes_by_parent ON vfs_nodes (parent, path)`);
-  await tx.exec(`CREATE TABLE vfs_chunks (
-    hash TEXT PRIMARY KEY,
-    data BLOB NOT NULL,
-    refs INTEGER NOT NULL
-  ) STRICT`);
-  await tx.exec(`CREATE TABLE vfs_blobs (
-    key TEXT PRIMARY KEY,
-    size INTEGER NOT NULL,
-    hash TEXT NOT NULL,
-    refs INTEGER NOT NULL
-  ) STRICT`);
-};
-
 export function normalizePath(path: string) {
   if (!path.startsWith("/"))
     throw new VfsError("invalid", path, `Path must be absolute: ${path}`);

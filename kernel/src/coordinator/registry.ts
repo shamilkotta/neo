@@ -8,25 +8,8 @@ import {
 } from "@neo/client";
 import { Value } from "typebox/value";
 import { PRIMARY_AGENT_ID } from "../agent/agents";
-import type { SqliteDatabase, SqliteExecutor } from "../sql";
+import type { SqliteDatabase } from "../sql";
 import type { AgentCreator } from "../links";
-
-export const REGISTRY_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_agents (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    title TEXT,
-    description TEXT,
-    instructions TEXT,
-    is_primary INTEGER NOT NULL DEFAULT 0,
-    created_by TEXT,
-    idempotency_key TEXT UNIQUE,
-    state TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'deleting')),
-    status TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  ) STRICT`);
-};
 
 export const AGENT_LIMIT = 50;
 const NAME_MAX = 60;

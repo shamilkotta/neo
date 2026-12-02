@@ -1,7 +1,7 @@
 import { present } from "../errors";
 import { Cron } from "croner";
 import { ulid } from "../ids";
-import type { SqliteDatabase, SqliteExecutor } from "../sql";
+import type { SqliteDatabase } from "../sql";
 import {
   type MailboxMessage,
   type Schedule,
@@ -17,49 +17,6 @@ export type {
   ScheduleRun,
   ScheduleSpec,
 } from "@neo/client";
-
-export const SCHEDULES_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_schedules (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    prompt TEXT NOT NULL,
-    spec TEXT NOT NULL,
-    anchor_at INTEGER NOT NULL,
-    timezone TEXT,
-    window_start TEXT,
-    window_end TEXT,
-    when_busy TEXT NOT NULL CHECK (when_busy IN ('queue', 'skip')),
-    missed TEXT NOT NULL CHECK (missed IN ('run', 'skip')),
-    quiet INTEGER NOT NULL,
-    enabled INTEGER NOT NULL,
-    system TEXT,
-    created_by TEXT NOT NULL CHECK (created_by IN ('agent', 'person', 'system')),
-    origin_key TEXT UNIQUE,
-    next_at INTEGER,
-    last_at INTEGER,
-    last_message_id TEXT,
-    run_count INTEGER NOT NULL DEFAULT 0,
-    failures INTEGER NOT NULL DEFAULT 0,
-    max_runs INTEGER,
-    ends_at INTEGER,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE (system)
-  ) STRICT`);
-  await tx.exec(
-    `CREATE INDEX neo_schedules_due ON neo_schedules (next_at) WHERE next_at IS NOT NULL`,
-  );
-  await tx.exec(`CREATE TABLE neo_schedule_runs (
-    id TEXT PRIMARY KEY,
-    schedule_id TEXT NOT NULL,
-    due_at INTEGER NOT NULL,
-    fired_at INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('sent', 'skipped', 'failed')),
-    reason TEXT,
-    message_id TEXT,
-    UNIQUE (schedule_id, due_at)
-  ) STRICT`);
-};
 
 export const QUIET_REPLY = "QUIET_OK";
 
@@ -587,9 +544,7 @@ function cronNext(expr: string, timezone: string, after: number) {
     timezone,
     paused: true,
     legacyMode: false,
-  }).nextRun(
-    new Date(after),
-  );
+  }).nextRun(new Date(after));
   return next ? next.getTime() : null;
 }
 

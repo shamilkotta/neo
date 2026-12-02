@@ -64,7 +64,7 @@ import { toBase64 } from "./crypto";
 import { SetupError, StateError, storedState } from "./errors";
 import { decodeNdjson, encodeNdjson, readPart, writePart } from "./move/bundle";
 import { wipeDatabase } from "./move/snapshot";
-import { createAgentSchema, getMeta, hasTable, setMeta } from "./schema";
+import { getMeta, hasTable, migrateAgent, setMeta } from "./schema";
 import { Changes } from "./services/changes";
 import { History } from "./services/history";
 import { Memories } from "./services/memory";
@@ -148,6 +148,7 @@ export class NeoAgent {
       await host.blobs.clear();
     }
     if (await hasTable(host.db, "neo_meta")) {
+      await migrateAgent(host.db);
       const state = storedState(await getMeta(host.db, "state"));
       const agentId = await getMeta(host.db, "agent_id");
       const instance = await getMeta(host.db, "instance");
@@ -208,7 +209,7 @@ export class NeoAgent {
       if (this.live) await this.live.self.setProfile(init.profile);
       return;
     }
-    await createAgentSchema(db);
+    await migrateAgent(db);
     await setMeta(db, "agent_id", init.profile.id);
     await setMeta(db, "instance_id", init.instanceId);
     await setMeta(db, "instance", init.instance);
@@ -407,6 +408,7 @@ export class NeoAgent {
     await db.exec(`CREATE TABLE ${IMPORT_MARKER} (started_at INTEGER) STRICT`);
     try {
       await readPart(decodeNdjson(part)[Symbol.asyncIterator](), db, blobs);
+      await migrateAgent(db);
       if ((await getMeta(db, "agent_id")) !== init.profile.id)
         throw new Error("The bundle's agent and its part disagree");
       await setMeta(db, "instance_id", init.instanceId);

@@ -38,49 +38,6 @@ export type {
   Turn,
 } from "@neo/client";
 
-export const MAILBOX_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_mailbox (
-    id TEXT PRIMARY KEY,
-    source TEXT NOT NULL CHECK (source IN ('user', 'schedule', 'system', 'agent')),
-    text TEXT NOT NULL,
-    attachments TEXT NOT NULL DEFAULT '[]',
-    meta TEXT NOT NULL DEFAULT '{}',
-    answer_to TEXT,
-    client_id TEXT UNIQUE,
-    status TEXT NOT NULL CHECK (status IN ('queued', 'starting', 'running', 'completed', 'failed', 'interrupted', 'cancelled')),
-    position REAL NOT NULL,
-    turn_id TEXT,
-    steered INTEGER NOT NULL DEFAULT 0,
-    pi_submission INTEGER,
-    error TEXT,
-    created_at INTEGER NOT NULL,
-    started_at INTEGER,
-    settled_at INTEGER
-  ) STRICT`);
-  await tx.exec(
-    `CREATE INDEX neo_mailbox_queue ON neo_mailbox (status, position)`,
-  );
-  await tx.exec(`CREATE INDEX neo_mailbox_by_turn ON neo_mailbox (turn_id)`);
-  await tx.exec(
-    `CREATE UNIQUE INDEX neo_mailbox_answers ON neo_mailbox (answer_to) WHERE answer_to IS NOT NULL AND status != 'cancelled'`,
-  );
-  await tx.exec(`CREATE TABLE neo_turns (
-    id TEXT PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed', 'interrupted')),
-    input TEXT NOT NULL,
-    pi_submission INTEGER,
-    answer TEXT,
-    error TEXT,
-    quiet INTEGER NOT NULL DEFAULT 0,
-    stop_requested INTEGER NOT NULL DEFAULT 0,
-    started_at INTEGER NOT NULL,
-    ended_at INTEGER
-  ) STRICT`);
-  await tx.exec(
-    `CREATE INDEX neo_turns_by_status ON neo_turns (status, started_at)`,
-  );
-};
-
 export const InputEntryData = Type.Object({
   turnId: Type.String(),
   steered: Type.Boolean(),

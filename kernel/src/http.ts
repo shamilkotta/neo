@@ -12,6 +12,7 @@ import { ScheduleError } from "./agent/schedules";
 import { RegistryError } from "./coordinator/registry";
 import { timingSafeEqual } from "./crypto";
 import { BundleError } from "./move/bundle";
+import { SchemaError } from "./schema";
 import { SetupError, StateError } from "./errors";
 import { MemoryError } from "./services/memory";
 import { VfsError } from "./vfs/vfs";
@@ -111,6 +112,7 @@ function errorResponse(c: Context, error: unknown) {
     error instanceof AttachmentError ||
     error instanceof ScheduleError ||
     error instanceof BundleError ||
+    error instanceof SchemaError ||
     error instanceof MemoryError
   )
     return c.json({ error: message }, 400);

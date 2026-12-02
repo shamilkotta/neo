@@ -4,27 +4,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, EntryRecord } from "@earendil-works/pi-durable";
 import { INPUT_ENTRY, InputEntryData } from "../agent/mailbox";
 import { isEntryId } from "../pi-ids";
-import type { SqliteDatabase, SqliteExecutor } from "../sql";
-
-export const HISTORY_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_history (
-    id INTEGER PRIMARY KEY,
-    entry_id INTEGER NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
-    text TEXT NOT NULL,
-    steps TEXT NOT NULL DEFAULT '[]',
-    UNIQUE (entry_id)
-  ) STRICT`);
-  await tx.exec(
-    `CREATE VIRTUAL TABLE neo_history_fts USING fts5(text, content='neo_history', content_rowid='id', tokenize='unicode61')`,
-  );
-  await tx.exec(`CREATE TRIGGER neo_history_ai AFTER INSERT ON neo_history BEGIN
-    INSERT INTO neo_history_fts(rowid, text) VALUES (new.id, new.text);
-  END`);
-  await tx.exec(`CREATE TRIGGER neo_history_ad AFTER DELETE ON neo_history BEGIN
-    INSERT INTO neo_history_fts(neo_history_fts, rowid, text) VALUES ('delete', old.id, old.text);
-  END`);
-};
+import type { SqliteDatabase } from "../sql";
 
 export interface HistoryLine {
   messageId: number;

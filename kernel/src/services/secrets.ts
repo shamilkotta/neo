@@ -7,15 +7,7 @@ import {
   toBase64,
   fromBase64,
 } from "../crypto";
-import type { SqliteDatabase, SqliteExecutor } from "../sql";
-
-export const SECRETS_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_secrets (
-    name TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
-  ) STRICT`);
-};
+import type { SqliteDatabase } from "../sql";
 
 export class Secrets {
   private dek: CryptoKey | undefined;

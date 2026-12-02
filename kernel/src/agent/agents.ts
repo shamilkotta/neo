@@ -1,15 +1,6 @@
 import { AgentProfile, agentId, parseJson } from "@neo/client";
-import type { SqliteDatabase, SqliteExecutor } from "../sql";
+import type { SqliteDatabase } from "../sql";
 export type { AgentProfile } from "@neo/client";
-
-export const AGENT_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_agent (
-    id TEXT PRIMARY KEY,
-    profile TEXT NOT NULL,
-    conversation_id INTEGER,
-    paused INTEGER NOT NULL DEFAULT 0
-  ) STRICT`);
-};
 
 export const PRIMARY_AGENT_ID = agentId("neo");
 

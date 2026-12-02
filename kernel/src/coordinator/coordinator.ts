@@ -29,7 +29,7 @@ import {
 import { wipeDatabase } from "../move/snapshot";
 import { storedState } from "../errors";
 import { IMPORT_MARKER, type InstanceState, StateError } from "../neo";
-import { createCoordinatorSchema, getMeta, hasTable, setMeta } from "../schema";
+import { getMeta, hasTable, migrateCoordinator, setMeta } from "../schema";
 import { Changes } from "../services/changes";
 import { ModelCatalog, ProviderStore } from "../services/providers";
 import type { ProviderConfig } from "../services/providers";
@@ -75,6 +75,7 @@ export class NeoCoordinator {
       await coordinator.init();
       return coordinator;
     }
+    await migrateCoordinator(host.db);
     coordinator.instanceId_ = await getMeta(host.db, "instance_id");
     coordinator.instance_ = await getMeta(host.db, "instance");
     coordinator.state_ = storedState(await getMeta(host.db, "state"));
@@ -131,7 +132,7 @@ export class NeoCoordinator {
 
   private async init() {
     const { db } = this.host;
-    await createCoordinatorSchema(db);
+    await migrateCoordinator(db);
     this.instanceId_ = crypto.randomUUID();
     await setMeta(db, "instance_id", this.instanceId_);
     await setMeta(db, "created_at", String(this.now()));
@@ -443,6 +444,7 @@ export class NeoCoordinator {
       )
         throw new BundleError("The bundle is damaged (no instance part)");
       await readPart(records, db, blobs);
+      await migrateCoordinator(db);
       if ((await getMeta(db, "instance_id")) !== header.instanceId)
         throw new BundleError("The bundle's header and data disagree");
       this.instanceId_ = header.instanceId;

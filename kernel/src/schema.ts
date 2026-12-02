@@ -1,59 +1,48 @@
-import { AGENT_SCHEMA } from "./agent/agents";
-import { DREAMS_SCHEMA } from "./agent/dreams";
-import { REGISTRY_SCHEMA } from "./coordinator/registry";
-import { MAILBOX_SCHEMA } from "./agent/mailbox";
-import { MESSAGING_SCHEMA } from "./agent/messaging";
-import { SCHEDULES_SCHEMA } from "./agent/schedules";
-import { HISTORY_SCHEMA } from "./services/history";
-import { MEMORY_SCHEMA } from "./services/memory";
-import { PROVIDERS_SCHEMA } from "./services/providers";
-import { SECRETS_SCHEMA } from "./services/secrets";
-import { SETTINGS_SCHEMA } from "./services/settings";
+import { AGENT_MIGRATIONS } from "./migrations/agent";
+import { COORDINATOR_MIGRATIONS } from "./migrations/coordinator";
+import type { Migration } from "./migrations/shared";
 import type { SqliteDatabase, SqliteExecutor } from "./sql";
-import { VFS_SCHEMA } from "./vfs/vfs";
 
-const META = async (tx: SqliteExecutor) => {
-  await tx.exec(
-    `CREATE TABLE neo_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`,
-  );
-};
+export const SCHEMA_VERSION_KEY = "schema_version";
+export const AGENT_SCHEMA_VERSION = AGENT_MIGRATIONS.length;
+export const COORDINATOR_SCHEMA_VERSION = COORDINATOR_MIGRATIONS.length;
 
-const AGENT_TABLES: ((tx: SqliteExecutor) => Promise<void>)[] = [
-  META,
-  AGENT_SCHEMA,
-  MAILBOX_SCHEMA,
-  MESSAGING_SCHEMA,
-  SCHEDULES_SCHEMA,
-  MEMORY_SCHEMA,
-  DREAMS_SCHEMA,
-  HISTORY_SCHEMA,
-  VFS_SCHEMA,
-];
+export class SchemaError extends Error {}
 
-const COORDINATOR_TABLES: ((tx: SqliteExecutor) => Promise<void>)[] = [
-  META,
-  SETTINGS_SCHEMA,
-  SECRETS_SCHEMA,
-  PROVIDERS_SCHEMA,
-  REGISTRY_SCHEMA,
-  VFS_SCHEMA,
-];
+export async function schemaVersion(db: SqliteExecutor) {
+  if (!(await hasTable(db, "neo_meta"))) return 0;
+  return Number((await getMeta(db, SCHEMA_VERSION_KEY)) ?? 0);
+}
 
-async function create(
-  db: SqliteDatabase,
-  tables: ((tx: SqliteExecutor) => Promise<void>)[],
-) {
+async function migrate(db: SqliteDatabase, migrations: Migration[]) {
   await db.transaction(async (tx) => {
-    for (const make of tables) await make(tx);
+    const current = await schemaVersion(tx);
+    if (current > migrations.length)
+      throw new SchemaError(
+        `The data is at schema version ${current}, newer than this build (${migrations.length})`,
+      );
+    for (const [index, migration] of migrations.entries()) {
+      const version = index + 1;
+      if (version <= current) continue;
+      try {
+        await migration.up(tx);
+      } catch (error) {
+        throw new SchemaError(
+          `Migration ${version} (${migration.name}) failed: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
+      }
+      await setMeta(tx, SCHEMA_VERSION_KEY, String(version));
+    }
   });
 }
 
-export const createAgentSchema = (db: SqliteDatabase) =>
-  create(db, AGENT_TABLES);
-export const createCoordinatorSchema = (db: SqliteDatabase) =>
-  create(db, COORDINATOR_TABLES);
+export const migrateAgent = (db: SqliteDatabase) =>
+  migrate(db, AGENT_MIGRATIONS);
+export const migrateCoordinator = (db: SqliteDatabase) =>
+  migrate(db, COORDINATOR_MIGRATIONS);
 
-export async function hasTable(db: SqliteDatabase, name: string) {
+export async function hasTable(db: SqliteExecutor, name: string) {
   return (
     (await db.get(
       `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`,

@@ -18,50 +18,6 @@ export type {
   Memory,
 } from "@neo/client";
 
-export const MEMORY_SCHEMA = async (tx: SqliteExecutor) => {
-  await tx.exec(`CREATE TABLE neo_memories (
-    id TEXT PRIMARY KEY,
-    owner_kind TEXT NOT NULL DEFAULT 'agent',
-    kind TEXT NOT NULL CHECK (kind IN ('essential', 'searchable')),
-    origin TEXT NOT NULL DEFAULT 'automatic',
-    basis TEXT NOT NULL CHECK (basis IN ('person', 'checked', 'inferred')),
-    source_message_id INTEGER,
-    user_controlled INTEGER NOT NULL DEFAULT 0,
-    revision INTEGER NOT NULL DEFAULT 0,
-    text TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    checked_at INTEGER,
-    used_at INTEGER
-  )`);
-  await tx.exec(
-    `CREATE INDEX neo_memories_by_agent ON neo_memories (owner_kind, kind, id)`,
-  );
-  await tx.exec(
-    `CREATE VIRTUAL TABLE neo_memories_fts USING fts5(text, content='neo_memories', content_rowid='rowid')`,
-  );
-  await tx.exec(`CREATE TRIGGER neo_memories_ai AFTER INSERT ON neo_memories BEGIN
-    INSERT INTO neo_memories_fts(rowid, text) VALUES (new.rowid, new.text);
-  END`);
-  await tx.exec(`CREATE TRIGGER neo_memories_ad AFTER DELETE ON neo_memories BEGIN
-    INSERT INTO neo_memories_fts(neo_memories_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
-  END`);
-  await tx.exec(`CREATE TRIGGER neo_memories_au AFTER UPDATE ON neo_memories BEGIN
-    INSERT INTO neo_memories_fts(neo_memories_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
-    INSERT INTO neo_memories_fts(rowid, text) VALUES (new.rowid, new.text);
-  END`);
-  await tx.exec(`CREATE TABLE neo_memory_staged (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    request_id TEXT NOT NULL,
-    call_id TEXT NOT NULL UNIQUE,
-    op TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  ) STRICT`);
-  await tx.exec(
-    `CREATE INDEX neo_memory_staged_by_request ON neo_memory_staged (request_id, seq)`,
-  );
-};
-
 export const MEMORY_TEXT_LIMIT = 500;
 export const ESSENTIAL_BUDGET_BYTES = 8192;
 export const MEMORY_LIMIT = 128;
