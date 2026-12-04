@@ -63,7 +63,7 @@ function bytes(content: string | Uint8Array, encoding?: string): Uint8Array {
   return encoder.encode(content);
 }
 
-export class VfsBashFs implements IFileSystem {
+class VfsBashFs implements IFileSystem {
   readonly tooLarge = new Set<string>();
 
   constructor(private readonly vfs: Vfs) {}
@@ -186,7 +186,7 @@ export class VfsBashFs implements IFileSystem {
   }
 }
 
-export interface BashRun {
+interface BashRun {
   stdout: string;
   stderr: string;
   exitCode: number;

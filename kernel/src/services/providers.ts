@@ -30,7 +30,7 @@ import {
   type ProviderKind,
 } from "@neo/client";
 import { Value } from "typebox/value";
-export type { ProviderKind, CustomModel, ProviderConfig } from "@neo/client";
+export type { ProviderConfig } from "@neo/client";
 
 interface ProviderRow {
   id: string;
@@ -93,7 +93,7 @@ export async function detectLocalProviders(fetcher: typeof fetch = fetch) {
   return found;
 }
 
-export const providerSecretName = (id: string) => `provider:${id}`;
+const providerSecretName = (id: string) => `provider:${id}`;
 
 export type ResolvedProvider = ProviderConfig;
 

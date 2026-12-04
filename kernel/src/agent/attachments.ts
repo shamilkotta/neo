@@ -2,14 +2,13 @@ import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import type { Attachment, AttachmentInput } from "@neo/client";
 import { ulid } from "../ids";
 import { baseName, type Vfs, VfsError, type VfsStat } from "../vfs/vfs";
-export type { Attachment, AttachmentInput, Upload } from "@neo/client";
 
 export const ATTACHMENTS_ROOT = "/attachments";
 export const USER_ROOT = "/user";
-export const STAGING_ROOT = `${USER_ROOT}/.staging`;
-export const STAGING_TTL_MS = 24 * 60 * 60 * 1000;
-export const MAX_ATTACHMENTS = 10;
-export const MAX_ATTACHMENTS_SIZE = 256 * 1024 * 1024;
+const STAGING_ROOT = `${USER_ROOT}/.staging`;
+const STAGING_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_ATTACHMENTS = 10;
+const MAX_ATTACHMENTS_SIZE = 256 * 1024 * 1024;
 
 const INLINE_TYPES = new Set([
   "image/png",
@@ -53,12 +52,12 @@ const TYPES: Record<string, string> = {
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 };
 
-export function mimeTypeOf(name: string) {
+function mimeTypeOf(name: string) {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
   return (ext && TYPES[ext]) || "application/octet-stream";
 }
 
-export function safeName(name: string) {
+function safeName(name: string) {
   const clean = name
     .replace(/[/\\\u0000-\u001f]/g, "_")
     .replace(/^\.+/, "_")
@@ -239,7 +238,7 @@ export async function inlineCheck(
   return { inline: true };
 }
 
-export function imageSize(
+function imageSize(
   b: Uint8Array,
 ): { width: number; height: number } | undefined {
   const at = (i: number) => b[i] ?? 0;

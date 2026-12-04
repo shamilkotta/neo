@@ -20,3 +20,6 @@ export function present<T>(value: T | undefined, what: string) {
   if (value === undefined) throw new Error(`${what} is missing`);
   return value;
 }
+
+export const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);

@@ -2,14 +2,14 @@ import { Type, type Static } from "typebox";
 import { fromBase64, toBase64 } from "../crypto";
 import type { SqliteDatabase, SqliteExecutor, SqliteValue } from "../sql";
 
-export const SnapshotValue = Type.Union([
+const SnapshotValue = Type.Union([
   Type.Null(),
   Type.Number(),
   Type.String(),
   Type.Object({ $b: Type.String() }),
   Type.Object({ $i: Type.String() }),
 ]);
-export type SnapshotValue = Static<typeof SnapshotValue>;
+type SnapshotValue = Static<typeof SnapshotValue>;
 
 export const SnapshotRecord = Type.Union([
   Type.Object({

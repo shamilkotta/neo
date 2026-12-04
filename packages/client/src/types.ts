@@ -399,9 +399,14 @@ export const ScheduleSpec = Type.Union([
 ]);
 export type ScheduleSpec = Static<typeof ScheduleSpec>;
 
+const HHMM = "^([01]\\d|2[0-3]):[0-5]\\d$";
+
 export const TimeWindow = Type.Object({
-  start: Type.String(),
-  end: Type.String(),
+  start: Type.String({ pattern: HHMM, description: "HH:MM local" }),
+  end: Type.String({
+    pattern: HHMM,
+    description: "HH:MM local; earlier than start spans midnight",
+  }),
 });
 export type TimeWindow = Static<typeof TimeWindow>;
 
@@ -410,6 +415,8 @@ export const WhenBusy = Type.Union([
   Type.Literal("skip"),
 ]);
 export const Missed = Type.Union([Type.Literal("run"), Type.Literal("skip")]);
+
+export const MIN_INTERVAL_MINUTES = 5;
 
 export const Schedule = Type.Object({
   id: Type.String(),
@@ -434,21 +441,78 @@ export const Schedule = Type.Object({
 });
 export type Schedule = Static<typeof Schedule>;
 
+export const SchedulePrompt = Type.String({
+  minLength: 1,
+  maxLength: 4000,
+  description:
+    "What you get as a message each time. Write it so you understand it without this conversation.",
+});
+
 export const ScheduleInput = Type.Object({
-  name: Type.Optional(Type.String()),
-  prompt: Type.Optional(Type.String()),
-  at: Type.Optional(Type.String()),
-  inMinutes: Type.Optional(Type.Number()),
-  everyMinutes: Type.Optional(Type.Number()),
-  cron: Type.Optional(Type.String()),
+  name: Type.Optional(
+    Type.String({ maxLength: 80, description: "A short label." }),
+  ),
+  prompt: Type.Optional(SchedulePrompt),
+  at: Type.Optional(
+    Type.String({
+      description:
+        "Once, at the person's local time (2026-10-29T09:00) or an ISO time with an offset.",
+    }),
+  ),
+  inMinutes: Type.Optional(
+    Type.Number({
+      exclusiveMinimum: 0,
+      description: "Once, this many minutes from now.",
+    }),
+  ),
+  everyMinutes: Type.Optional(
+    Type.Integer({
+      minimum: MIN_INTERVAL_MINUTES,
+      maximum: 366 * 24 * 60,
+      description:
+        "Repeat at a fixed interval of minutes. For anything on the calendar (daily, weekdays, a weekday at a time) use cron: intervals don't follow daylight saving.",
+    }),
+  ),
+  cron: Type.Optional(
+    Type.String({
+      description:
+        'Repeat on a five-field cron (minute hour day month weekday) in local time. Day and weekday must both match: "0 15 * * 5" Fridays 15:00, "0 17 * * 1-5" weekdays 17:00, "0 9 * * 1#1" first Monday, "0 9 L * *" last day of the month.',
+    }),
+  ),
   timezone: Type.Optional(Nullable(Type.String())),
-  window: Type.Optional(Nullable(TimeWindow)),
-  whenBusy: Type.Optional(WhenBusy),
-  missed: Type.Optional(Missed),
-  quiet: Type.Optional(Type.Boolean()),
+  window: Type.Optional(
+    Type.Union([TimeWindow, Type.Null()], {
+      description: "Only fire inside these local hours.",
+    }),
+  ),
+  whenBusy: Type.Optional(
+    Type.Union([Type.Literal("queue"), Type.Literal("skip")], {
+      description:
+        "If you are busy then: queue (default; runs after) or skip this time.",
+    }),
+  ),
+  missed: Type.Optional(
+    Type.Union([Type.Literal("run"), Type.Literal("skip")], {
+      description:
+        "If the host was down at the time: run once late (default) or skip when closer to the next time than to the missed one.",
+    }),
+  ),
+  quiet: Type.Optional(
+    Type.Boolean({
+      description:
+        "You may answer exactly QUIET_OK when there is nothing to report; the turn is hidden.",
+    }),
+  ),
   enabled: Type.Optional(Type.Boolean()),
-  maxRuns: Type.Optional(Nullable(Type.Number())),
-  endsAt: Type.Optional(Nullable(Type.String())),
+  maxRuns: Type.Optional(Nullable(Type.Integer({ minimum: 1 }))),
+  endsAt: Type.Optional(
+    Type.Union([
+      Type.String({
+        description: "Stop after this time (same formats as at).",
+      }),
+      Type.Null(),
+    ]),
+  ),
 });
 export type ScheduleInput = Static<typeof ScheduleInput>;
 

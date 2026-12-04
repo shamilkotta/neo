@@ -1,3 +1,4 @@
+import { errorText } from "./errors";
 import { AGENT_MIGRATIONS } from "./migrations/agent";
 import { COORDINATOR_MIGRATIONS } from "./migrations/coordinator";
 import type { Migration } from "./migrations/shared";
@@ -28,7 +29,7 @@ async function migrate(db: SqliteDatabase, migrations: Migration[]) {
         await migration.up(tx);
       } catch (error) {
         throw new SchemaError(
-          `Migration ${version} (${migration.name}) failed: ${error instanceof Error ? error.message : String(error)}`,
+          `Migration ${version} (${migration.name}) failed: ${errorText(error)}`,
           { cause: error },
         );
       }

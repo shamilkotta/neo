@@ -3,6 +3,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { AttachmentError, placeOutgoing } from "../attachments";
 import { joinPath, VfsError } from "../../vfs/vfs";
 import { refuse, type ToolServices } from "./shared";
+import { errorText } from "../../errors";
 
 export function fileTools(services: ToolServices) {
   return [
@@ -36,7 +37,7 @@ export function fileTools(services: ToolServices) {
           refuse(
             e instanceof AttachmentError || e instanceof VfsError
               ? e.message
-              : `Could not send ${path}: ${e instanceof Error ? e.message : String(e)}`,
+              : `Could not send ${path}: ${errorText(e)}`,
           ),
         );
         const caption = args.caption?.trim() || null;

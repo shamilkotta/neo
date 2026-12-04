@@ -10,8 +10,9 @@ import {
 } from "@neo/client";
 import { MAX_RECIPIENTS, Messaging, MessagingError } from "../messaging";
 import { json, refuse } from "./shared";
+import { errorText } from "../../errors";
 
-export interface TeamServices {
+interface TeamServices {
   me(): Promise<{ id: string; name: string }>;
   agents(): Promise<AgentSummary[]>;
   create(input: NewAgent, idempotencyKey: string): Promise<AgentProfile>;
@@ -20,7 +21,6 @@ export interface TeamServices {
   interrupt(agentId: AgentId): Promise<{ stopped: boolean; cancelled: number }>;
 }
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const state = (a: AgentSummary) =>
   !a.status

@@ -18,6 +18,7 @@ import {
   type WatchChange,
   type WatchTarget,
 } from "@earendil-works/pi-durable/env";
+import { errorText } from "../errors";
 import type { VfsShell } from "./bash";
 import {
   joinPath,
@@ -360,7 +361,7 @@ export class VfsExecutionEnv implements ExecutionEnv {
       return err(
         new ExecutionError(
           "spawn_error",
-          error instanceof Error ? error.message : String(error),
+          errorText(error),
         ),
       );
     }
@@ -394,7 +395,7 @@ export class VfsExecutionEnv implements ExecutionEnv {
       return err(
         new ExecutionError(
           "unknown",
-          error instanceof Error ? error.message : String(error),
+          errorText(error),
         ),
       );
     }
@@ -432,7 +433,7 @@ async function attempt<T>(
     return err(
       new FileError(
         "unknown",
-        error instanceof Error ? error.message : String(error),
+        errorText(error),
         path,
         error instanceof Error ? error : undefined,
       ),

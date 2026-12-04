@@ -49,7 +49,6 @@ export const Runs = Type.Object({
   ),
 });
 export const Memories = Type.Object({ memories: Type.Array(Memory) });
-export const Pending = Type.Object({ pending: Type.Number() });
 export const TurnDetail = Type.Object({
   turn: Turn,
   messages: Type.Array(MailboxMessage),
@@ -66,7 +65,7 @@ export { AgentState, TranscriptPage };
 
 const CF = process.env.NEO_CF_URL;
 export const TOKEN = "t";
-export const PRIMARY = "neo";
+const PRIMARY = "neo";
 
 function caller(client: NeoClient | ReturnType<NeoClient["agent"]>): Caller {
   return {
@@ -115,8 +114,6 @@ export async function instance(): Promise<Instance> {
   };
 }
 
-export const onCloudflare = true;
-
 export async function until<T>(
   check: () => Promise<T | undefined | false>,
   ms = 5000,
@@ -157,12 +154,12 @@ export const answers = async (neo: Caller) =>
     i.type === "assistant" && i.text ? [i.text] : [],
   );
 
-export type ItemOf<K extends TranscriptItem["type"]> = Extract<
+type ItemOf<K extends TranscriptItem["type"]> = Extract<
   TranscriptItem,
   { type: K }
 >;
 
-export function isItem<K extends TranscriptItem["type"]>(
+function isItem<K extends TranscriptItem["type"]>(
   item: TranscriptItem,
   type: K,
 ): item is ItemOf<K> {

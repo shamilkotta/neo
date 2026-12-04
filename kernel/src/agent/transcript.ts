@@ -1,36 +1,60 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Conversation, EntryRecord } from "@earendil-works/pi-durable";
+import type {
+  Conversation,
+  EntryQuery,
+  EntryRecord,
+} from "@earendil-works/pi-durable";
 import { ASK_TOOL, askDetails } from "./tools/ask";
 import { INPUT_ENTRY, InputEntryData, type Mailbox } from "./mailbox";
 import { Attachment, parse, type TranscriptItem } from "@neo/client";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { isEntryId } from "../pi-ids";
 export type { TranscriptItem } from "@neo/client";
 
 const OUTPUT_LIMIT = 4_000;
+const PAGE = 200;
 const context = BACKGROUND_CONTEXT;
 
-const PREVIEW_LIMIT = 140;
+type Bounds = Pick<EntryQuery, "minEntryId" | "maxEntryId">;
 
-export async function lastMessage(
-  conversation: Conversation,
-  mailbox: Mailbox,
-) {
-  const { items } = await readTranscript(conversation, mailbox, { limit: 30 });
-  for (const item of items.toReversed()) {
-    if (item.type === "assistant" && item.text.trim())
-      return { text: preview(item.text), fromUser: false };
-    if (item.type !== "input") continue;
-    const message = item.messages.findLast(
-      (m) => m.source === "user" && m.text.trim(),
+async function* newestFirst(conversation: Conversation, bounds: Bounds) {
+  let cursor: Parameters<Conversation["entries"]>[2];
+  for (;;) {
+    const page = await conversation.entries(
+      { order: "descending", ...bounds },
+      PAGE,
+      cursor,
+      context,
     );
-    if (message) return { text: preview(message.text), fromUser: true };
+    yield* page.items;
+    if (!page.next || page.items.length === 0) return;
+    cursor = page.next;
   }
-  return null;
 }
 
-function preview(text: string) {
-  return text.replace(/\s+/g, " ").trim().slice(0, PREVIEW_LIMIT);
+function bound(id: number | undefined) {
+  return id !== undefined && isEntryId(id) ? id : undefined;
+}
+
+function windowOf(options: {
+  before?: number;
+  from?: number;
+}): Bounds | undefined {
+  const min = bound(options.from);
+  const lower = min === undefined ? {} : { minEntryId: min };
+  if (options.before === undefined) return lower;
+  const max = bound(options.before - 1);
+  return max === undefined ? undefined : { ...lower, maxEntryId: max };
+}
+
+async function turnBefore(conversation: Conversation, entryId: number) {
+  const max = bound(entryId - 1);
+  if (max === undefined) return null;
+  for await (const entry of newestFirst(conversation, { maxEntryId: max }))
+    if (entry.kind === INPUT_ENTRY)
+      return parse(InputEntryData, entry.data).turnId;
+  return null;
 }
 
 export async function readTranscript(
@@ -40,40 +64,28 @@ export async function readTranscript(
 ) {
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
   const entries: EntryRecord[] = [];
-  let cursor: Parameters<Conversation["entries"]>[2];
   let more = false;
-  let owner: string | null = null;
-  for (let pages = 0; pages < 20; pages++) {
-    const page = await conversation.entries(
-      { order: "descending" },
-      200,
-      cursor,
-      context,
-    );
-    for (const entry of page.items) {
-      if (options.before !== undefined && entry.id >= options.before) continue;
-      const wanted = options.from === undefined || entry.id >= options.from;
-      if (wanted && entries.length < limit) entries.push(entry);
-      else {
-        if (wanted) more = true;
-        if (entry.kind === INPUT_ENTRY) {
-          owner = parse(InputEntryData, entry.data).turnId;
-          break;
-        }
+  const window = windowOf(options);
+  if (window)
+    for await (const entry of newestFirst(conversation, window)) {
+      if (entries.length === limit) {
+        more = true;
+        break;
       }
+      entries.push(entry);
     }
-    if (owner || !page.next || page.items.length === 0) break;
-    if (more && pages > 2) break;
-    cursor = page.next;
-  }
   entries.reverse();
+  const first = entries[0];
   const items: TranscriptItem[] = [];
-  let turnId = owner;
+  let turnId =
+    first && first.kind !== INPUT_ENTRY
+      ? await turnBefore(conversation, first.id)
+      : null;
   for (const entry of entries) {
     const entryId: number = entry.id;
     if (entry.kind === INPUT_ENTRY) {
       const data = parse(InputEntryData, entry.data);
-      if (!data.steered) turnId = data.turnId;
+      turnId = data.turnId;
       items.push({
         type: "input",
         entryId,
@@ -177,22 +189,12 @@ export async function findQuestion(
   conversation: Conversation,
   questionId: string,
 ) {
-  let cursor: Parameters<Conversation["entries"]>[2];
-  for (;;) {
-    const page = await conversation.entries(
-      { order: "descending" },
-      200,
-      cursor,
-      context,
-    );
-    for (const entry of page.items) {
-      const message = entry.model?.[0];
-      if (message?.role !== "toolResult" || message.toolName !== ASK_TOOL)
-        continue;
-      const ask = askDetails(message.details);
-      if (ask?.questionId === questionId) return ask;
-    }
-    if (!page.next || page.items.length === 0) return undefined;
-    cursor = page.next;
+  for await (const entry of newestFirst(conversation, {})) {
+    const message = entry.model?.[0];
+    if (message?.role !== "toolResult" || message.toolName !== ASK_TOOL)
+      continue;
+    const ask = askDetails(message.details);
+    if (ask?.questionId === questionId) return ask;
   }
+  return undefined;
 }

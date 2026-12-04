@@ -43,14 +43,6 @@ export function dayLabel(at: number) {
   });
 }
 
-export const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("") || "?";
-
 const HUES = [262, 200, 160, 24, 330, 45, 290, 180];
 
 export function hue(id: string) {
@@ -59,5 +51,5 @@ export function hue(id: string) {
   return HUES[h % HUES.length]!;
 }
 
-export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const modKey = isMac ? "⌘" : "Ctrl";

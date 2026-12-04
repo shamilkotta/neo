@@ -1,4 +1,5 @@
-import { present } from "../errors";
+import { formatTime } from "../clock";
+import { errorText, present } from "../errors";
 import { Type, type Static } from "typebox";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type {
@@ -27,13 +28,11 @@ import {
   InputMessage,
   parseJson,
   Attachment,
+  type AttachmentInput,
   parse,
   MessageOrigin,
 } from "@neo/client";
 export type {
-  MessageSource,
-  MessageStatus,
-  TurnStatus,
   MailboxMessage,
   Turn,
 } from "@neo/client";
@@ -49,12 +48,12 @@ export const INPUT_ENTRY = "neo.input";
 
 export type SendInput = MessageOrigin & {
   text: string;
-  attachments?: Attachment[];
+  files?: AttachmentInput[];
   clientId?: string;
   steer?: boolean;
 };
 
-export interface MailboxHooks {
+interface MailboxHooks {
   conversation(): Promise<Conversation>;
   beforeWork(): Promise<void>;
   settle(tx: SqliteExecutor, turnId: string, completed: boolean): Promise<void>;
@@ -62,6 +61,7 @@ export interface MailboxHooks {
   cancelled(messageId: string): Promise<void>;
   paused(): Promise<boolean>;
   timezone(): Promise<string>;
+  place(files: AttachmentInput[]): Promise<Attachment[]>;
   checkImages(
     attachments: Attachment[],
   ): Promise<{ inline: Set<string>; notes: Map<string, string> }>;
@@ -115,6 +115,10 @@ interface TurnRow {
 
 const context = BACKGROUND_CONTEXT;
 const MAX_TEXT = 100_000;
+const PREVIEW_LIMIT = 140;
+
+const preview = (text: string) =>
+  text.replace(/\s+/g, " ").trim().slice(0, PREVIEW_LIMIT);
 
 export class Mailbox {
   private tail: Promise<unknown> = Promise.resolve();
@@ -192,50 +196,41 @@ export class Mailbox {
     return rows.map(toMessage);
   }
 
-  async quietTurns(ids: string[]) {
-    if (ids.length === 0) return new Set();
-    const rows = await this.db.all<{ id: string }>(
-      `SELECT id FROM neo_turns WHERE quiet = 1 AND id IN (${ids.map(() => "?").join(",")})`,
-      ...ids,
+  async lastMessage() {
+    const said = await this.db.get<{ text: string; at: number }>(
+      `SELECT text, created_at AS at FROM neo_mailbox
+       WHERE source = 'user' AND status != 'cancelled' AND trim(text) != ''
+       ORDER BY id DESC LIMIT 1`,
     );
-    return new Set(rows.map((r) => r.id));
+    const answered = await this.db.get<{ text: string; at: number }>(
+      `SELECT answer AS text, ended_at AS at FROM neo_turns
+       WHERE status = 'completed' AND quiet = 0 AND trim(coalesce(answer, '')) != ''
+       ORDER BY id DESC LIMIT 1`,
+    );
+    if (said && (!answered || said.at > answered.at))
+      return { text: preview(said.text), fromUser: true };
+    return answered ? { text: preview(answered.text), fromUser: false } : null;
   }
 
   async turnStates(ids: string[]) {
-    if (ids.length === 0) return new Map();
     const rows = await this.db.all<TurnRow>(
-      `SELECT * FROM neo_turns WHERE id IN (${ids.map(() => "?").join(",")})`,
-      ...ids,
+      `SELECT * FROM neo_turns WHERE id IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(ids),
     );
     return new Map(rows.map((r) => [r.id, toTurn(r)]));
   }
 
   async answers(questionIds: string[]) {
-    if (questionIds.length === 0) return new Map<string, MailboxMessage>();
     const rows = await this.db.all<MessageRow>(
-      `SELECT * FROM neo_mailbox WHERE status != 'cancelled' AND answer_to IN (${questionIds.map(() => "?").join(",")})`,
-      ...questionIds,
+      `SELECT * FROM neo_mailbox WHERE status != 'cancelled' AND answer_to IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(questionIds),
     );
     return new Map(rows.map((r) => [r.answer_to ?? "", toMessage(r)]));
   }
 
-  async byClientId(clientId: string) {
-    const row = await this.db.get<MessageRow>(
-      `SELECT * FROM neo_mailbox WHERE client_id = ?`,
-      clientId,
-    );
-    return row ? toMessage(row) : undefined;
-  }
-
   async send(input: SendInput) {
-    const text = input.text.trim();
-    const attachments = input.attachments ?? [];
-    if (!text && attachments.length === 0)
-      throw new MailboxError("The message is empty");
-    if (text.length > MAX_TEXT)
-      throw new MailboxError(
-        `The message is too long (${MAX_TEXT} characters)`,
-      );
+    const files = input.files ?? [];
+    const text = checkText(input.text, files.length > 0);
     if (
       input.clientId !== undefined &&
       !/^[\w.:-]{1,100}$/.test(input.clientId)
@@ -254,6 +249,7 @@ export class Mailbox {
       const answerTo = answerOf(input)?.questionId ?? null;
       if (answerTo && (await this.answers([answerTo])).size)
         throw new MailboxError("This question is already answered");
+      const attachments = files.length ? await this.hooks.place(files) : [];
       const time = this.now();
       const row = await this.db.get<MessageRow>(
         `INSERT INTO neo_mailbox (id, source, text, attachments, meta, answer_to, client_id, status, position, created_at)
@@ -343,18 +339,11 @@ export class Mailbox {
         this.now(),
         message.id,
       );
-      await this.hooks.beforeWork();
-      const conversation = await this.hooks.conversation();
-      const submission = await conversation.submit(
-        {
-          type: "input",
-          content: await this.content(prompt.content, prompt.images),
-          requestId: `steer:${message.id}`,
-          whenBusy: "steer",
-          entry: { kind: INPUT_ENTRY, data },
-        },
-        context,
-      );
+      const submission = await this.submit({
+        requestId: `steer:${message.id}`,
+        steer: true,
+        input: { ...prompt, data },
+      });
       await this.db.run(
         `UPDATE neo_mailbox SET status = 'running', pi_submission = ? WHERE id = ?`,
         submission.id,
@@ -395,12 +384,7 @@ export class Mailbox {
   }
 
   async edit(messageId: string, text: string) {
-    const trimmed = text.trim();
-    if (!trimmed) throw new MailboxError("The message is empty");
-    if (trimmed.length > MAX_TEXT)
-      throw new MailboxError(
-        `The message is too long (${MAX_TEXT} characters)`,
-      );
+    const trimmed = checkText(text, false);
     const row = await this.lane(() =>
       this.db.get<MessageRow>(
         `UPDATE neo_mailbox SET text = ? WHERE id = ? AND status = 'queued' AND answer_to IS NULL RETURNING *`,
@@ -460,18 +444,31 @@ export class Mailbox {
     await this.drain();
   }
 
-  private async submitTurn(turnId: string, input: TurnInput) {
+  private async submit(request: {
+    requestId: string;
+    steer: boolean;
+    input: TurnInput;
+  }) {
     await this.hooks.beforeWork();
     const conversation = await this.hooks.conversation();
-    const submission = await conversation.submit(
+    return conversation.submit(
       {
         type: "input",
-        content: await this.content(input.content, input.images),
-        requestId: `turn:${turnId}`,
-        entry: { kind: INPUT_ENTRY, data: input.data },
+        content: await this.content(request.input),
+        requestId: request.requestId,
+        ...(request.steer ? { whenBusy: "steer" as const } : {}),
+        entry: { kind: INPUT_ENTRY, data: request.input.data },
       },
       context,
     );
+  }
+
+  private async submitTurn(turnId: string, input: TurnInput) {
+    const submission = await this.submit({
+      requestId: `turn:${turnId}`,
+      steer: false,
+      input,
+    });
     await this.db.transaction(async (tx) => {
       await tx.run(
         `UPDATE neo_turns SET pi_submission = ? WHERE id = ?`,
@@ -630,10 +627,10 @@ export class Mailbox {
     return { content, images };
   }
 
-  private async content(
-    text: string,
-    images: InlineImage[],
-  ): Promise<string | (TextContent | ImageContent)[]> {
+  private async content({
+    content: text,
+    images,
+  }: TurnInput): Promise<string | (TextContent | ImageContent)[]> {
     const read: ImageContent[] = [];
     for (const image of images) {
       const content = await this.hooks
@@ -660,6 +657,14 @@ export class Mailbox {
 
 export class MailboxError extends Error {}
 
+function checkText(text: string, withFiles: boolean) {
+  const trimmed = text.trim();
+  if (!trimmed && !withFiles) throw new MailboxError("The message is empty");
+  if (trimmed.length > MAX_TEXT)
+    throw new MailboxError(`The message is too long (${MAX_TEXT} characters)`);
+  return trimmed;
+}
+
 const SOURCE_LABEL: Record<MessageSource, string> = {
   user: "Message from the person",
   schedule: "Your schedule",
@@ -685,19 +690,6 @@ function header(message: MailboxMessage, timezone: string) {
   return lines.join("\n");
 }
 
-export function formatTime(at: number, timezone: string) {
-  return `${new Intl.DateTimeFormat("en-GB", {
-    timeZone: timezone,
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(at)} (${timezone})`;
-}
-
 function outcome(
   record: SubmissionRecord,
   stopRequested: boolean,
@@ -719,10 +711,6 @@ export function textOf(entry: EntryRecord) {
   return message.content
     .map((part) => (part.type === "text" ? part.text : ""))
     .join("");
-}
-
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function inputMessage(m: MailboxMessage) {

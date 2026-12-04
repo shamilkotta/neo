@@ -90,21 +90,6 @@ export async function passphraseKey(
   );
 }
 
-export async function hmacSha256Hex(
-  secret: string,
-  body: Uint8Array<ArrayBuffer>,
-) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, body));
-  return [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 export function timingSafeEqual(a: string, b: string) {
   if (a.length !== b.length) return false;
   let diff = 0;

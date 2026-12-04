@@ -34,7 +34,8 @@ import { Changes } from "../services/changes";
 import { ModelCatalog, ProviderStore } from "../services/providers";
 import type { ProviderConfig } from "../services/providers";
 import { Secrets } from "../services/secrets";
-import { isTimezone, Settings } from "../services/settings";
+import { isTimezone } from "../clock";
+import { Settings } from "../services/settings";
 import { TEST_MODEL } from "../testing";
 import { serveShared, type SharedRequest } from "../vfs/mount";
 import { Vfs } from "../vfs/vfs";
@@ -149,8 +150,7 @@ export class NeoCoordinator {
     const secrets = new Secrets(db, this.host.masterKey, this.now);
     await secrets.init();
     const providers = new ProviderStore(db, secrets, this.now);
-    const shared = new Vfs(db, this.host.blobs, this.now);
-    await shared.repair();
+    const shared = await Vfs.open(db, this.host.blobs, this.now);
     this.live = {
       shared,
       settings: new Settings(db),

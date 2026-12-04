@@ -6,6 +6,7 @@ import type {
   SubmissionId,
   SubmissionRecord,
 } from "@earendil-works/pi-durable";
+import { errorText } from "../errors";
 import { ulid } from "../ids";
 import { isConversationId, isSubmissionId } from "../pi-ids";
 import type { History } from "../services/history";
@@ -13,8 +14,8 @@ import {
   ESSENTIAL_BUDGET_BYTES,
   MEMORY_LIMIT,
   type Memories,
-  type Memory,
 } from "../services/memory";
+import type { Memory } from "@neo/client";
 import type { SqliteDatabase } from "../sql";
 import { textOf } from "./mailbox";
 import { WIKI_INDEX, WIKI_ROOT, type WikiHealth } from "./wiki";
@@ -25,7 +26,7 @@ interface DreamFields {
   startedAt: number;
 }
 
-export type Dream =
+type Dream =
   | ({ status: "running" } & DreamFields)
   | ({
       status: "completed";
@@ -52,7 +53,7 @@ interface Row {
   ended_at: number | null;
 }
 
-export interface DreamPorts {
+interface DreamPorts {
   harness: Harness;
   history: History;
   memories: Memories;
@@ -89,18 +90,16 @@ export class Dreams {
     return row?.id;
   }
 
-  async due(): Promise<
-    { started: Dream } | { running: Dream } | { skipped: "nothing_new" }
-  > {
-    const running = await this.running();
-    if (running) return { running };
+  async due() {
+    if (await this.running()) return "running";
     const scope = await this.scope();
     const nothingNew =
       (scope.to === null || (scope.from !== null && scope.to <= scope.from)) &&
       scope.health.dangling.length === 0 &&
       scope.health.bytes <= scope.health.budget;
-    if (nothingNew) return { skipped: "nothing_new" };
-    return this.begin(scope);
+    if (nothingNew) return "nothing_new";
+    await this.begin(scope);
+    return "started";
   }
 
   private async scope() {
@@ -145,9 +144,6 @@ export class Dreams {
       id,
     );
     this.follow(id, submission.id);
-    const started = await this.get(id);
-    if (!started) throw new Error(`dream ${id} vanished`);
-    return { started };
   }
 
   async recover() {
@@ -336,8 +332,4 @@ function toDream(row: Row): Dream {
       return exhaustive;
     }
   }
-}
-
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }

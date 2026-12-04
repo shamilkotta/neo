@@ -1,7 +1,7 @@
 import { createStore } from "./store";
 import { errorText } from "./format";
 
-export interface Toast {
+interface Toast {
   id: number;
   kind: "info" | "error" | "success";
   text: string;

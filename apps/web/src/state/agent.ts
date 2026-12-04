@@ -15,7 +15,7 @@ import { puller } from "../lib/pull";
 import { createStore } from "../lib/store";
 import { applyLive, IDLE, type LiveTurn } from "./live";
 
-export interface Thread {
+interface Thread {
   items: TranscriptItem[];
   turns: Record<string, Turn>;
   older: number | null;
@@ -23,7 +23,7 @@ export interface Thread {
   loaded: boolean;
 }
 
-export interface Pending {
+interface Pending {
   key: string;
   text: string;
   files: string[];

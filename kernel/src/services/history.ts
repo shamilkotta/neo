@@ -6,7 +6,7 @@ import { INPUT_ENTRY, InputEntryData } from "../agent/mailbox";
 import { isEntryId } from "../pi-ids";
 import type { SqliteDatabase } from "../sql";
 
-export interface HistoryLine {
+interface HistoryLine {
   messageId: number;
   role: "user" | "assistant";
   text: string;
@@ -22,7 +22,7 @@ interface Row {
 
 const SYNC_PAGE = 200;
 
-export function lineOf(entry: EntryRecord): HistoryLine | undefined {
+function lineOf(entry: EntryRecord): HistoryLine | undefined {
   if (entry.kind === INPUT_ENTRY) {
     const text = parse(InputEntryData, entry.data)
       .messages.map((m) =>

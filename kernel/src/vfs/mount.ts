@@ -35,7 +35,7 @@ export type SharedRequest =
   | { op: "rename"; from: string; to: string }
   | { op: "walk"; path: string };
 
-export type SharedOp = SharedRequest["op"];
+type SharedOp = SharedRequest["op"];
 
 interface SharedValues {
   stat: VfsStat;
@@ -146,7 +146,7 @@ async function answer(vfs: Vfs, request: SharedRequest): Promise<SharedReply> {
   }
 }
 
-export interface RemoteVfs {
+interface RemoteVfs {
   stat(path: string): Promise<VfsStat>;
   exists(path: string): Promise<boolean>;
   readFile(path: string): Promise<Uint8Array>;

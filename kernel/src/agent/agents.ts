@@ -4,7 +4,7 @@ export type { AgentProfile } from "@neo/client";
 
 export const PRIMARY_AGENT_ID = agentId("neo");
 
-export interface Self {
+interface Self {
   profile: AgentProfile;
   conversationId: number | null;
   paused: boolean;

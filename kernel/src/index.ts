@@ -1,5 +1,6 @@
 export * from "./host";
 export * from "./neo";
+export { RECOVERY_MS } from "./agent/waker";
 export * from "./links";
 export { NeoCoordinator } from "./coordinator/coordinator";
 export * from "./schema";

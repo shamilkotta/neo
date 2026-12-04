@@ -19,12 +19,12 @@ export interface ToolServices {
   now: () => number;
 }
 
-export const text = (value: string) => ({
+const text = (value: string) => ({
   output: [{ type: "text" as const, text: value }],
 });
 export const json = (value: unknown) => text(JSON.stringify(value, null, 2));
 
-export class ToolRefusal extends Error {}
+class ToolRefusal extends Error {}
 export function refuse(message: string): never {
   throw new ToolRefusal(message);
 }

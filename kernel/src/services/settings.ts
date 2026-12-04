@@ -1,7 +1,7 @@
+import { isTimezone } from "../clock";
 import type { SqliteDatabase } from "../sql";
 import { Value } from "typebox/value";
 import { parse, SettingsShape, type SettingsChange } from "@neo/client";
-export type { SettingsShape } from "@neo/client";
 
 const DEFAULTS: SettingsShape = {
   timezone: "UTC",
@@ -67,15 +67,6 @@ export class Settings {
     }
     this.cache = undefined;
     return this.all();
-  }
-}
-
-export function isTimezone(timezone: string) {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: timezone }).format();
-    return true;
-  } catch {
-    return false;
   }
 }
 

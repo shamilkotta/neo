@@ -2,12 +2,12 @@ import { joinPath, normalizePath, type Vfs } from "../vfs/vfs";
 
 export const WIKI_ROOT = "/memory";
 export const WIKI_INDEX = `${WIKI_ROOT}/index.md`;
-export const WIKI_BUDGET_BYTES = 256 * 1024;
-export const INDEX_PROMPT_BYTES = 4096;
+const WIKI_BUDGET_BYTES = 256 * 1024;
+const INDEX_PROMPT_BYTES = 4096;
 const PAGE_READ_MAX = 64 * 1024;
 const LINK = /\[[^\]]*\]\(([^)\s#]+)(?:#[^)]*)?\)/g;
 
-export interface WikiHit {
+interface WikiHit {
   path: string;
   line: number;
   excerpt: string;

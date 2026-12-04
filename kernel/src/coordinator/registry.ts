@@ -11,7 +11,7 @@ import { PRIMARY_AGENT_ID } from "../agent/agents";
 import type { SqliteDatabase } from "../sql";
 import type { AgentCreator } from "../links";
 
-export const AGENT_LIMIT = 50;
+const AGENT_LIMIT = 50;
 const NAME_MAX = 60;
 const TITLE_MAX = 120;
 const DESCRIPTION_MAX = 1_000;

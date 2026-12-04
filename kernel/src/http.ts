@@ -13,7 +13,7 @@ import { RegistryError } from "./coordinator/registry";
 import { timingSafeEqual } from "./crypto";
 import { BundleError } from "./move/bundle";
 import { SchemaError } from "./schema";
-import { SetupError, StateError } from "./errors";
+import { errorText, SetupError, StateError } from "./errors";
 import { MemoryError } from "./services/memory";
 import { VfsError } from "./vfs/vfs";
 
@@ -80,7 +80,7 @@ export const pathParams = <const S extends TSchema>(schema: S) =>
     return value;
   });
 
-export function authorized(request: Request, token: string) {
+function authorized(request: Request, token: string) {
   const given =
     request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ??
     tokenFromProtocols(request.headers.get("sec-websocket-protocol"));
@@ -98,7 +98,7 @@ export const requireToken =
   };
 
 function errorResponse(c: Context, error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorText(error);
   if (error instanceof HttpError)
     return c.json({ error: message }, error.status);
   if (error instanceof HTTPException)

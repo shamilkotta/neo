@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-export interface LiveTool {
+interface LiveTool {
   id: string;
   name: string;
   output: string;

@@ -7,7 +7,7 @@ import { refuse, type ToolServices } from "./shared";
 
 export const ASK_TOOL = "ask_user";
 
-export const AskDetails = Type.Object({
+const AskDetails = Type.Object({
   questionId: Type.String(),
   questions: Type.Array(Question),
 });

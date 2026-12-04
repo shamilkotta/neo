@@ -1,6 +1,6 @@
 import { createStore } from "./store";
 
-export type Theme = "light" | "dark" | "system";
+type Theme = "light" | "dark" | "system";
 
 const stored = (): Theme => {
   const t = localStorage.getItem("neo.theme");

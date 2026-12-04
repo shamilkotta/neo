@@ -30,7 +30,7 @@ purify.addHook("afterSanitizeAttributes", (node) => {
   }
 });
 
-export const render = (text: string) =>
+const render = (text: string) =>
   purify.sanitize(marked.parse(text, { async: false }), {
     ADD_ATTR: ["target", "data-copy"],
   });

@@ -10,18 +10,11 @@ import {
   Memory,
   parseJson,
 } from "@neo/client";
-export type {
-  MemoryBasis,
-  MemoryKind,
-  MemoryOrigin,
-  MemoryOwnerKind,
-  Memory,
-} from "@neo/client";
 
-export const MEMORY_TEXT_LIMIT = 500;
+const MEMORY_TEXT_LIMIT = 500;
 export const ESSENTIAL_BUDGET_BYTES = 8192;
 export const MEMORY_LIMIT = 128;
-export const OWNER_LIMITS: Record<Exclude<MemoryOwnerKind, "agent">, number> = {
+const OWNER_LIMITS: Record<Exclude<MemoryOwnerKind, "agent">, number> = {
   channel: 32,
   connection: 32,
 };
@@ -69,7 +62,7 @@ const StagedOp = Type.Union([
     ),
   }),
 ]);
-export type StagedOp = Static<typeof StagedOp>;
+type StagedOp = Static<typeof StagedOp>;
 
 export class MemoryError extends Error {}
 
@@ -94,7 +87,7 @@ const checkText = (text: string) => {
   return text;
 };
 
-export interface RememberInput {
+interface RememberInput {
   text: string;
   basis: MemoryBasis;
   memoryId?: string;
@@ -223,11 +216,10 @@ export class Memories {
   }
 
   async used(ids: string[]) {
-    if (ids.length === 0) return;
     await this.db.run(
-      `UPDATE neo_memories SET used_at = ? WHERE id IN (${ids.map(() => "?").join(", ")})`,
+      `UPDATE neo_memories SET used_at = ? WHERE id IN (SELECT value FROM json_each(?))`,
       this.now(),
-      ...ids,
+      JSON.stringify(ids),
     );
   }
 
@@ -539,7 +531,7 @@ export class Memories {
   }
 }
 
-export function searchTerms(query: string) {
+function searchTerms(query: string) {
   return query
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)

@@ -18,7 +18,7 @@ import { dumpDatabase, loadDatabase, SnapshotRecord } from "./snapshot";
 
 export const BUNDLE_FORMAT = "neo-bundle";
 export const BUNDLE_VERSION = 2;
-export const BLOB_PIECE = 512 * 1024;
+const BLOB_PIECE = 512 * 1024;
 
 const WrappedDek = Type.Object({
   kdf: Type.Literal("pbkdf2-sha256"),
@@ -26,7 +26,7 @@ const WrappedDek = Type.Object({
   salt: Type.String(),
   sealed: Type.String(),
 });
-export type WrappedDek = Static<typeof WrappedDek>;
+type WrappedDek = Static<typeof WrappedDek>;
 
 export const BundleHeader = Type.Object({
   t: Type.Literal(BUNDLE_FORMAT),
@@ -39,7 +39,7 @@ export const BundleHeader = Type.Object({
 });
 export type BundleHeader = Static<typeof BundleHeader>;
 
-export const PartStart = Type.Union([
+const PartStart = Type.Union([
   Type.Object({ t: Type.Literal("part"), kind: Type.Literal("coordinator") }),
   Type.Object({
     t: Type.Literal("part"),
@@ -47,7 +47,7 @@ export const PartStart = Type.Union([
     id: AgentId,
   }),
 ]);
-export type PartStart = Static<typeof PartStart>;
+type PartStart = Static<typeof PartStart>;
 
 export const BundleRecord = Type.Union([
   SnapshotRecord,

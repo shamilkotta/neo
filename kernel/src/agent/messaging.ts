@@ -1,4 +1,5 @@
 import { Type } from "typebox";
+import { errorText } from "../errors";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import {
@@ -15,7 +16,7 @@ import type { SqliteDatabase } from "../sql";
 import type { Mailbox } from "./mailbox";
 
 export const MAX_RECIPIENTS = 32;
-export const RATE_PER_MINUTE = 30;
+const RATE_PER_MINUTE = 30;
 const MAX_TEXT = 20_000;
 
 interface Me {
@@ -251,7 +252,6 @@ export class Messaging {
 
 export class MessagingError extends Error {}
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function agentHeader(meta: AgentMeta, at: string) {
   const who = `${meta.from.name} (${meta.from.id})`;

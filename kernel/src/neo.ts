@@ -1,26 +1,10 @@
 import { isConversationId } from "./pi-ids";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
-  BACKGROUND_CONTEXT,
-  type Context,
-} from "@earendil-works/chord/context";
-import {
-  type AgentEventStream,
   type Conversation,
-  createRegistry,
-  defineExtension,
-  type Extension,
-  section,
-  Harness,
   type Wake,
   watchEvents,
 } from "@earendil-works/pi-durable";
-import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
-import {
-  createBashTool,
-  createEditTool,
-  createReadTool,
-  createWriteTool,
-} from "@earendil-works/pi-durable/tools";
 import {
   type AgentId,
   type AgentMessage,
@@ -30,71 +14,32 @@ import {
   type QuestionAnswer,
 } from "@neo/client";
 import { AgentSelf } from "./agent/agents";
+import { stageUpload, sweepStaging } from "./agent/attachments";
+import { Feed } from "./agent/feed";
+import { type Live, startLive } from "./agent/live";
+import { findQuestion } from "./agent/transcript";
 import {
-  ATTACHMENTS_ROOT,
-  type AttachmentInput,
-  inlineCheck,
-  placeUploads,
-  stageUpload,
-  sweepStaging,
-} from "./agent/attachments";
-import { askTools } from "./agent/tools/ask";
-import { fileTools } from "./agent/tools/files";
-import { findQuestion, lastMessage } from "./agent/transcript";
-import {
-  Mailbox,
   MailboxError,
   type MailboxMessage,
-  type Turn,
+  type SendInput,
 } from "./agent/mailbox";
-import { Messaging } from "./agent/messaging";
-import { teamTools } from "./agent/tools/team";
-import { promptSections } from "./agent/prompt";
-import { historyTools } from "./agent/tools/history";
-import { dreamTools, memoryTools } from "./agent/tools/memory";
-import type { ToolServices } from "./agent/tools/shared";
-import { scheduleTools } from "./agent/tools/schedules";
-import { DREAM, Schedules } from "./agent/schedules";
-import { Dreams } from "./agent/dreams";
-import { wikiHealth } from "./agent/wiki";
+import { DREAM } from "./agent/schedules";
+import { RECOVERY_MS, Waker } from "./agent/waker";
 import { agentApi } from "./api";
 import type { Address, AgentPorts } from "./host";
 import type { AgentConfig, AgentInit } from "./links";
-import { toBase64 } from "./crypto";
 import { SetupError, StateError, storedState } from "./errors";
 import { decodeNdjson, encodeNdjson, readPart, writePart } from "./move/bundle";
 import { wipeDatabase } from "./move/snapshot";
 import { getMeta, hasTable, migrateAgent, setMeta } from "./schema";
 import { Changes } from "./services/changes";
-import { History } from "./services/history";
-import { Memories } from "./services/memory";
 import { ModelCatalog } from "./services/providers";
-import type { SqliteDatabase } from "./sql";
-import { VfsShell } from "./vfs/bash";
-import { VfsExecutionEnv } from "./vfs/env";
-import { mount, remoteVfs, SHARED_ROOT } from "./vfs/mount";
-import { joinPath, readOnly, Vfs, WHOLE_READ_MAX } from "./vfs/vfs";
 
 export const NEO_VERSION = "0.2.0";
-export const PI_PREFIX = "pi_";
-export const RECOVERY_MS = 60_000;
 export const IMPORT_MARKER = "host_import";
 
 export type { InstanceState } from "./errors";
 import type { InstanceState } from "./errors";
-
-export interface Live {
-  harness: Harness;
-  vfs: Vfs;
-  self: AgentSelf;
-  memories: Memories;
-  dreams: Dreams;
-  history: History;
-  mailbox: Mailbox;
-  messaging: Messaging;
-  schedules: Schedules;
-  watches: AgentEventStream[];
-}
 
 type Held = {
   state: Exclude<InstanceState, "empty">;
@@ -105,8 +50,7 @@ type Home = { state: "empty" } | Held;
 
 const EMPTY: Home = { state: "empty" };
 
-const LIVE_FLUSH_MS = 50;
-
+const QUIET_EVENTS = new Set(["snapshot", "agent_changed", "usage_changed"]);
 const TRANSCRIPT_EVENTS = new Set([
   "message_end",
   "tool_execution_end",
@@ -114,32 +58,43 @@ const TRANSCRIPT_EVENTS = new Set([
   "submission",
 ]);
 
+const ALL_TOPICS: AgentTopic[] = [
+  "status",
+  "transcript",
+  "queue",
+  "schedules",
+  "memory",
+  "profile",
+];
+
 export class NeoAgent {
   readonly changes = new Changes<AgentTopic>();
   readonly now: () => number;
   readonly catalog = new ModelCatalog();
   private live: Live | undefined;
   private home: Home = EMPTY;
-  private readonly context: Context = BACKGROUND_CONTEXT;
-  private armed: number | undefined | null = null;
-  private arming: Promise<void> = Promise.resolve();
-  private waking: Promise<void> | undefined;
+  private readonly waker: Waker;
+  private readonly feed: Feed;
   private configured: string | undefined;
-  private dreamExtension: Extension | undefined;
-  private memoryCommitted = false;
   private conversation_: Conversation | undefined;
-  private config_: AgentConfig | undefined;
-  private stale = true;
-  private readonly unsynced = new Set<AgentTopic>();
-  private syncing: Promise<void> | undefined;
-  private watched = false;
-  private liveBuffer: unknown[] = [];
-  private liveTimer: ReturnType<typeof setTimeout> | undefined;
+  private config_: { value: AgentConfig; fresh: boolean } | undefined;
+  private api?: ReturnType<typeof agentApi>;
 
   private constructor(readonly host: AgentPorts) {
     this.now = host.now ?? Date.now;
     if (host.test) this.catalog.addHostProvider(host.test.provider);
-    this.changes.subscribe((topics) => this.sync(topics));
+    this.waker = new Waker(host.alarm, (extra) => this.earliest(extra), this.now);
+    this.feed = new Feed(
+      () =>
+        this.home.state === "empty"
+          ? undefined
+          : {
+              link: host.coordinator(this.home.instance),
+              agentId: this.home.agentId,
+            },
+      () => this.status(),
+    );
+    this.changes.subscribe((topics) => this.feed.changed(topics));
   }
 
   static async open(host: AgentPorts) {
@@ -168,6 +123,10 @@ export class NeoAgent {
     return this.held().agentId;
   }
 
+  get instance() {
+    return this.held().instance;
+  }
+
   private held() {
     if (this.home.state === "empty")
       throw new StateError("empty", "No such agent");
@@ -180,15 +139,13 @@ export class NeoAgent {
     return this.live;
   }
 
-  private api?: ReturnType<typeof agentApi>;
-
   fetch(request: Request) {
     this.api ??= agentApi(this);
     return this.api.fetch(request);
   }
 
   private link() {
-    return this.host.coordinator(this.held().instance);
+    return this.host.coordinator(this.instance);
   }
 
   async claim(address: Address) {
@@ -237,19 +194,18 @@ export class NeoAgent {
   }
 
   async config() {
-    if (this.config_ && !this.stale) return this.config_;
+    const cached = this.config_;
+    if (cached?.fresh) return cached.value;
     let fresh: AgentConfig;
     try {
       fresh = await this.link().config();
     } catch (error) {
-      if (this.config_) return this.config_;
+      if (cached) return cached.value;
       throw error;
     }
-    const before = this.config_;
-    this.config_ = fresh;
-    this.stale = false;
+    this.config_ = { value: fresh, fresh: true };
     await this.catalog.rebuild(fresh.providers);
-    if (before && before.timezone !== fresh.timezone && this.live) {
+    if (cached && cached.value.timezone !== fresh.timezone && this.live) {
       await this.live.schedules.retime(fresh.timezone);
       await this.arm();
     }
@@ -257,13 +213,19 @@ export class NeoAgent {
   }
 
   async configChanged(revision: number) {
-    if (this.config_ && revision <= this.config_.revision) return;
-    this.stale = true;
+    const cached = this.config_;
+    if (cached && revision <= cached.value.revision) return;
+    if (cached) cached.fresh = false;
     if (this.live) await this.config().catch(() => {});
   }
 
   async timezone() {
     return (await this.config()).timezone;
+  }
+
+  private async requireModel() {
+    if (!(await this.config()).model)
+      throw new SetupError("Add a model provider first (Settings → Providers)");
   }
 
   async status() {
@@ -273,54 +235,13 @@ export class NeoAgent {
       working: !!(await live.mailbox.currentTurn()),
       queued: (await live.mailbox.queue()).length,
       paused: (await live.self.get()).paused,
-      last: await lastMessage(await this.conversation(), live.mailbox),
+      last: await live.mailbox.lastMessage(),
       at: this.now(),
     };
   }
 
-  private sync(topics: AgentTopic[]) {
-    for (const topic of topics) this.unsynced.add(topic);
-    this.syncing ??= (async () => {
-      while (this.unsynced.size > 0) {
-        const batch = [...this.unsynced];
-        this.unsynced.clear();
-        const home = this.home;
-        if (home.state === "empty") continue;
-        const status = batch.includes("status")
-          ? await this.status().catch(() => undefined)
-          : undefined;
-        this.watched = await this.host
-          .coordinator(home.instance)
-          .changed(home.agentId, batch, status)
-          .then(({ watched }) => watched)
-          .catch(() => this.watched);
-      }
-    })().finally(() => {
-      this.syncing = undefined;
-    });
-  }
-
   setWatched(on: boolean) {
-    this.watched = on;
-    if (!on) this.liveBuffer = [];
-  }
-
-  private pushLive(event: unknown) {
-    if (!this.watched) return;
-    this.liveBuffer.push(event);
-    this.liveTimer ??= setTimeout(() => this.flushLive(), LIVE_FLUSH_MS);
-  }
-
-  private flushLive() {
-    this.liveTimer = undefined;
-    const events = this.liveBuffer;
-    this.liveBuffer = [];
-    const home = this.home;
-    if (events.length === 0 || home.state === "empty") return;
-    void this.host
-      .coordinator(home.instance)
-      .live(home.agentId, events)
-      .catch(() => {});
+    this.feed.watch(on);
   }
 
   async deliver(message: AgentMessage) {
@@ -427,14 +348,7 @@ export class NeoAgent {
       instance: init.instance,
     };
     await this.start();
-    this.changes.touch(
-      "status",
-      "transcript",
-      "queue",
-      "schedules",
-      "memory",
-      "profile",
-    );
+    this.changes.touch(...ALL_TOPICS);
   }
 
   async destroy() {
@@ -447,71 +361,42 @@ export class NeoAgent {
     await wipeDatabase(this.host.db);
     await this.host.blobs.clear();
     this.home = EMPTY;
-    this.configured = undefined;
-    this.conversation_ = undefined;
   }
 
   arm(extra?: Wake) {
-    this.arming = this.arming
-      .catch(() => {})
-      .then(async () => {
-        const live = this.live;
-        if (!live) return this.setAlarm(undefined);
-        const wake = live.harness.wake();
-        const running = await this.host.db.get(
-          `SELECT 1 FROM neo_turns WHERE status = 'running' LIMIT 1`,
-        );
-        const times: number[] = [];
-        if (wake.active || extra?.active || running)
-          times.push(this.now() + RECOVERY_MS);
-        if (wake.at !== undefined) times.push(wake.at);
-        if (extra?.at !== undefined) times.push(extra.at);
-        const scheduled = await live.schedules.next();
-        if (scheduled !== undefined) times.push(scheduled);
-        await this.setAlarm(
-          times.length ? Math.max(Math.min(...times), this.now()) : undefined,
-        );
-      });
-    return this.arming;
+    return this.waker.arm(extra);
   }
 
-  private async setAlarm(at: number | undefined) {
-    if (this.armed !== null && this.armed === at) return;
-    this.armed = at;
-    await this.host.alarm.set(at);
+  private async earliest(extra?: Wake) {
+    const live = this.live;
+    if (!live) return undefined;
+    const wake = live.harness.wake();
+    const running = await live.mailbox.currentTurn();
+    const times: number[] = [];
+    if (wake.active || extra?.active || running)
+      times.push(this.now() + RECOVERY_MS);
+    if (wake.at !== undefined) times.push(wake.at);
+    if (extra?.at !== undefined) times.push(extra.at);
+    const scheduled = await live.schedules.next();
+    if (scheduled !== undefined) times.push(scheduled);
+    return times.length ? Math.max(Math.min(...times), this.now()) : undefined;
   }
 
-  wake() {
-    this.waking ??= (async () => {
-      try {
-        const live = this.live;
-        if (!live) return;
-        this.armed = null;
-        await this.host.alarm.set(this.now() + RECOVERY_MS);
-        live.harness.resume();
-        await this.fireSchedules(live);
-        await sweepStaging(live.vfs, this.now()).catch(() => {});
-      } finally {
-        this.waking = undefined;
-        this.armed = null;
-        await this.arm();
-      }
-    })();
-    return this.waking;
+  async wake() {
+    const live = this.live;
+    if (!live) return;
+    await this.waker.wake(async () => {
+      live.harness.resume();
+      await this.fireSchedules(live);
+      await sweepStaging(live.vfs, this.now()).catch(() => {});
+    });
   }
 
   private async fireSchedules(live: Live) {
     for (let pass = 0; pass < 10; pass++) {
       const { runs, more } = await live.schedules.fire({
         send: (input) => this.send(input),
-        dream: async () => {
-          const outcome = await this.dream();
-          return "started" in outcome
-            ? "started"
-            : "running" in outcome
-              ? "running"
-              : outcome.skipped;
-        },
+        dream: () => this.dream(),
         idle: async () =>
           !(await live.self.get()).paused &&
           !(await live.mailbox.currentTurn()) &&
@@ -526,10 +411,9 @@ export class NeoAgent {
   }
 
   private async dream() {
-    if (!(await this.config()).model)
-      throw new SetupError("Add a model provider first (Settings → Providers)");
+    await this.requireModel();
     const outcome = await this.services().dreams.due();
-    if ("started" in outcome) {
+    if (outcome === "started") {
       this.changes.touch("memory");
       await this.arm({ active: true });
     }
@@ -543,20 +427,8 @@ export class NeoAgent {
 
   async conversation() {
     const live = this.services();
-    let conversation = this.conversation_;
-    if (!conversation) {
-      const self = await live.self.get();
-      if (self.conversationId !== null && isConversationId(self.conversationId))
-        conversation = await live.harness.conversation(
-          self.conversationId,
-          this.context,
-        );
-      if (!conversation) {
-        conversation = await live.harness.root(this.context);
-        await live.self.setConversation(conversation.id);
-      }
-      this.conversation_ = conversation;
-    }
+    this.conversation_ ??= await this.openConversation(live);
+    const conversation = this.conversation_;
     const config = await this.config().catch(() => undefined);
     if (!config) return conversation;
     const key = JSON.stringify([config.model, config.thinking]);
@@ -566,32 +438,31 @@ export class NeoAgent {
           model: config.model ?? null,
           thinkingLevel: config.thinking ?? null,
           cwd: "/",
-          ...(this.dreamExtension
-            ? { extensions: { remove: [this.dreamExtension] } }
-            : {}),
+          extensions: { remove: [live.dreamExtension] },
         },
-        this.context,
+        BACKGROUND_CONTEXT,
       );
       this.configured = key;
     }
     return conversation;
   }
 
-  async send(
-    input: Parameters<Mailbox["send"]>[0] & { files?: AttachmentInput[] },
-  ) {
-    const live = this.services();
-    if (!(await this.config()).model)
-      throw new SetupError("Add a model provider first (Settings → Providers)");
-    const { files, ...rest } = input;
-    if (files?.length) {
-      const existing = rest.clientId
-        ? await live.mailbox.byClientId(rest.clientId)
+  private async openConversation(live: Live) {
+    const { conversationId } = await live.self.get();
+    const existing =
+      conversationId !== null && isConversationId(conversationId)
+        ? await live.harness.conversation(conversationId, BACKGROUND_CONTEXT)
         : undefined;
-      if (existing) return existing;
-      rest.attachments = await placeUploads(live.vfs, files);
-    }
-    return live.mailbox.send(rest);
+    if (existing) return existing;
+    const root = await live.harness.root(BACKGROUND_CONTEXT);
+    await live.self.setConversation(root.id);
+    return root;
+  }
+
+  async send(input: SendInput) {
+    const live = this.services();
+    await this.requireModel();
+    return live.mailbox.send(input);
   }
 
   async answer(answer: QuestionAnswer, clientId?: string) {
@@ -651,309 +522,49 @@ export class NeoAgent {
 
   private async start() {
     if (this.live) return;
-    const { db } = this.host;
-    const vfs = new Vfs(db, this.host.blobs, this.now);
-    await vfs.repair();
-    const withShared = mount(
-      vfs,
-      SHARED_ROOT,
-      remoteVfs(
-        (request) => this.link().shared(request),
-        (path) => this.link().sharedStream(path),
-      ),
-    );
-    const agentVfs = readOnly(withShared, [ATTACHMENTS_ROOT]);
-    const shell = new VfsShell(agentVfs);
     await this.config().catch(() => {});
     if (!this.config_) await this.catalog.rebuild([]);
-    const self = new AgentSelf(db);
-    const memories = new Memories(db, this.now);
-    const schedules = new Schedules(db, this.now);
-    const history = new History(db);
-
-    const piDb: SqliteDatabase = {
-      exec: (sql) => db.exec(sql),
-      run: (sql, ...p) => db.run(sql, ...p),
-      get: (sql, ...p) => db.get(sql, ...p),
-      all: (sql, ...p) => db.all(sql, ...p),
-      transaction: (cb) => db.transaction(cb),
-      close: async () => {},
-    };
-    const storage = await SqliteStorage.open(piDb, { prefix: PI_PREFIX });
-    const registry = createRegistry();
-    const harness = await Harness.open(
-      storage,
-      {
-        models: () => this.catalog.models(),
-        registry,
-        env: ({ cwd }) =>
-          new VfsExecutionEnv(
-            agentVfs,
-            cwd ?? "/",
-            `neo-vfs:${this.agentId}`,
-            shell,
-          ),
-        identity: { attribution: { name: "neo", url: "https://github.com/" } },
-        settings: {
-          compaction: { enabled: true },
-          afterFailedRun: "continue",
-          retry: { maxRetries: 3 },
-        },
-        onWake: (wake) => void this.arm(wake).catch(() => {}),
-        onReport: (error, info) => {
-          if (info.type === "listener_error") return;
-          console.error(
-            info.type,
-            error instanceof Error ? error.message : String(error),
-          );
-        },
-        ...(this.host.now ? { now: this.host.now } : {}),
-      },
-      this.context,
-    );
-    const mailbox = new Mailbox(
-      db,
-      harness,
-      this.changes,
-      {
-        conversation: () => this.conversation(),
-        beforeWork: () => this.arm({ active: true }),
-        settle: async (tx, turnId, completed) => {
-          if ((await memories.finish(tx, turnId, completed)) > 0)
-            this.memoryCommitted = true;
-        },
-        turnSettled: (turn, messages) => this.turnSettled(turn, messages),
-        cancelled: (messageId) =>
-          this.services()
-            .messaging.cancelled(messageId)
-            .catch(() => {}),
-        paused: async () => (await self.get()).paused,
-        timezone: () => this.timezone(),
-        checkImages: async (attachments) => {
-          const model = (await this.config()).model;
-          const vision = model ? this.catalog.vision(model) : true;
-          const inline = new Set<string>();
-          const notes = new Map<string, string>();
-          for (const a of attachments) {
-            const check = await inlineCheck(vfs, a, vision).catch(() => ({
-              inline: false as const,
-              note: "not shown: it could not be read",
-            }));
-            if (check.inline) inline.add(a.path);
-            else if (check.note) notes.set(a.path, check.note);
-          }
-          return { inline, notes };
-        },
-        readImage: async (path, mimeType) => ({
-          type: "image",
-          data: toBase64(await vfs.readFile(path)),
-          mimeType,
-        }),
-      },
-      this.now,
-    );
-    const me = async () => ({
-      id: this.agentId,
-      name: (await self.get()).profile.name,
-      instance: this.held().instance,
-    });
-    const messaging = new Messaging(
-      db,
-      mailbox,
-      me,
-      (instance) => this.host.peers(instance),
-      this.now,
-    );
-    const dreams = new Dreams(
-      db,
-      {
-        harness,
-        history,
-        memories,
-        mainConversation: () => this.conversation(),
-        agent: async () => {
-          const config = await this.config();
-          return {
-            model: config.model ?? null,
-            thinkingLevel: config.thinking ?? null,
-            cwd: "/",
-            extensions: [files, memoryExtension, dreamExtension],
-          };
-        },
-        health: () => wikiHealth(vfs),
-        settled: async () => {
-          this.changes.touch("memory");
-          await this.arm();
-        },
-      },
-      this.now,
-    );
-    this.live = {
-      harness,
-      vfs,
-      self,
-      memories,
-      dreams,
-      history,
-      mailbox,
-      messaging,
-      schedules,
-      watches: [],
-    };
-
-    const services: ToolServices = {
-      memories,
-      dreams,
-      history,
-      mailbox,
-      schedules,
-      changed: () => this.schedulesChanged(),
-      timezone: () => this.timezone(),
-      conversation: () => this.conversation(),
-      vfs: withShared,
-      now: this.now,
-    };
-    const files = defineExtension({
-      name: "files",
-      tools: [
-        createReadTool(),
-        createWriteTool(),
-        sizedEdit(createEditTool(), withShared),
-        createBashTool(),
-      ],
-    });
-    const memoryExtension = defineExtension({
-      name: "memory",
-      tools: [...memoryTools(services), ...historyTools(services)],
-    });
-    const schedulingTools = scheduleTools(services);
-    const dreamExtension = defineExtension({
-      name: "dream",
-      sections: [
-        section("dreaming", async () => {
-          const { profile } = await self.get();
-          return `You are ${profile.name}, a persistent personal agent, in your dreaming pass: offline memory consolidation between conversations. The person's timezone is ${await this.timezone().catch(() => "UTC")}. Work only on your memory, your wiki and missing schedules; you cannot message anyone. History is the ground truth: never record what it does not support.`;
-        }),
-      ],
-      tools: [
-        ...dreamTools(services),
-        schedulingTools.list,
-        schedulingTools.create,
-      ],
-    });
-    this.dreamExtension = dreamExtension;
-    registry.install(files);
-    registry.install(memoryExtension);
-    registry.install(dreamExtension);
-    registry.install(
-      defineExtension({
-        name: "neo",
-        sections: promptSections({
-          self,
-          memories,
-          vfs: agentVfs,
-          timezone: () => this.timezone(),
-        }),
-        tools: [
-          ...Object.values(schedulingTools),
-          ...fileTools(services),
-          ...askTools(services),
-          ...teamTools({
-            me,
-            agents: () => this.link().agents(),
-            create: async (input, idempotencyKey) =>
-              this.link().createAgent(input, {
-                by: this.agentId,
-                idempotencyKey,
-              }),
-            updateSelf: (change) =>
-              this.link().updateProfile(this.agentId, change),
-            messaging: () => messaging,
-            interrupt: (agentId) =>
-              this.host
-                .peers(this.held().instance)
-                .get(agentId)
-                .interrupt(this.held().instance, agentId, this.agentId),
-          }),
-        ],
-      }),
-    );
-    if (this.host.test) registry.install(this.host.test.extension);
-
-    await this.watch();
-    await mailbox.recover();
-    await dreams.recover();
+    const live = await startLive(this);
+    this.live = live;
+    await this.watch(live);
+    await live.mailbox.recover();
+    await live.dreams.recover();
     const timezone = await this.timezone().catch(() => "UTC");
-    await schedules.ensureSystem("dream", DREAM, timezone);
-    harness.resume();
+    await live.schedules.ensureSystem("dream", DREAM, timezone);
+    live.harness.resume();
     await this.arm();
     this.changes.touch("status");
   }
 
-  private async watch() {
-    const live = this.services();
+  private async watch(live: Live) {
     const conversation = await this.conversation();
     const stream = await watchEvents(
       live.harness,
       conversation.id,
-      this.context,
+      BACKGROUND_CONTEXT,
     );
     stream.start(async (events) => {
       for (const event of events) {
-        if (
-          event.type === "snapshot" ||
-          event.type === "agent_changed" ||
-          event.type === "usage_changed"
-        )
-          continue;
-        this.pushLive(event);
+        if (QUIET_EVENTS.has(event.type)) continue;
+        this.feed.push(event);
         if (TRANSCRIPT_EVENTS.has(event.type)) this.changes.touch("transcript");
       }
     });
     live.watches.push(stream);
   }
 
-  private async turnSettled(turn: Turn, messages: MailboxMessage[]) {
-    const live = this.services();
-    await live.messaging.turnSettled(turn, messages).catch(() => {});
-    await live.history.sync(await this.conversation()).catch(() => {});
-    if (this.memoryCommitted) {
-      this.memoryCommitted = false;
-      this.changes.touch("memory");
-    }
-    await this.arm();
-  }
-
   private async stop() {
     const live = this.live;
     if (!live) return;
-    this.armed = null;
     this.live = undefined;
     this.conversation_ = undefined;
     this.configured = undefined;
     live.mailbox.close();
     live.dreams.close();
     for (const watch of live.watches) await watch.stop().catch(() => {});
-    await live.harness.close(this.context).catch(() => {});
-    await this.setAlarm(undefined).catch(() => {});
+    await live.harness.close(BACKGROUND_CONTEXT).catch(() => {});
+    await this.waker.disarm().catch(() => {});
   }
-}
-
-type EditTool = ReturnType<typeof createEditTool>;
-
-function sizedEdit(edit: EditTool, vfs: Vfs): EditTool {
-  return {
-    ...edit,
-    execute: async (args, api, context) => {
-      const path = joinPath(api.env?.cwd ?? "/", args.path);
-      const stat = await vfs.stat(path).catch(() => undefined);
-      if (stat && stat.kind === "file" && stat.size > WHOLE_READ_MAX)
-        throw new Error(
-          `${path} is ${(stat.size / 1024 / 1024).toFixed(1)} MB; edit reads whole files and is limited to ${WHOLE_READ_MAX / 1024 / 1024} MB. Read it in parts with read (offset and limit), and write a new file instead.`,
-        );
-      return edit.execute(args, api, context);
-    },
-  };
 }
 
 export { SetupError, StateError } from "./errors";

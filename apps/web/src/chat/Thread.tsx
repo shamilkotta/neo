@@ -32,6 +32,7 @@ import {
 } from "react";
 import type { AgentSession } from "../state/agent";
 import { clock, cn, dayLabel } from "../lib/format";
+import { useStable } from "../lib/stable";
 import { agentColor, Face, Spinner } from "../ui/Avatar";
 import { IconButton } from "../ui/Button";
 import type { ActionKind } from "./actions";
@@ -58,9 +59,11 @@ export function Thread({
     const byId = new Map<string, string>(agents.map((a) => [a.id, a.name]));
     return (id: string) => byId.get(id) ?? "an agent";
   }, [agents]);
-  const blocks = useMemo(
-    () => toBlocks(thread.items, thread.waiting, thread.turns, names),
-    [thread.items, thread.waiting, thread.turns, names],
+  const blocks = useStable(
+    useMemo(
+      () => toBlocks(thread.items, thread.waiting, thread.turns, names),
+      [thread.items, thread.waiting, thread.turns, names],
+    ),
   );
   const scroller = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);

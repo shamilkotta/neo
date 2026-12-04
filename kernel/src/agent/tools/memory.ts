@@ -1,6 +1,7 @@
 import { Type } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
-import { MEMORY_LIMIT, type Memory } from "../../services/memory";
+import type { Memory } from "@neo/client";
+import { MEMORY_LIMIT } from "../../services/memory";
 import { searchWiki } from "../wiki";
 import { json, stageKey, type ToolServices } from "./shared";
 

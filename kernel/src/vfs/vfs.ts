@@ -13,9 +13,9 @@ import {
   zeroStream,
 } from "./blobs";
 
-export const CHUNK_SIZE = 512 * 1024;
-export const INLINE_MAX = 256 * 1024;
-export const MAX_FILE_SIZE = 64 * 1024 * 1024;
+const CHUNK_SIZE = 512 * 1024;
+const INLINE_MAX = 256 * 1024;
+const MAX_FILE_SIZE = 64 * 1024 * 1024;
 export const WHOLE_READ_MAX = 4 * 1024 * 1024;
 
 export type VfsErrorCode =
@@ -70,7 +70,7 @@ export function normalizePath(path: string) {
   return `/${parts.join("/")}`;
 }
 
-export function parentOf(path: string) {
+function parentOf(path: string) {
   if (path === "/") return "/";
   const index = path.lastIndexOf("/");
   return index === 0 ? "/" : path.slice(0, index);
@@ -210,7 +210,7 @@ export interface VfsFile {
   read(offset: number, length: number): Promise<Uint8Array>;
 }
 
-export type VfsListener = (paths: string[]) => void;
+type VfsListener = (paths: string[]) => void;
 
 type Content =
   | { inline: Uint8Array }
@@ -219,11 +219,21 @@ type Content =
 export class Vfs {
   private readonly listeners = new Set<VfsListener>();
 
-  constructor(
+  private constructor(
     private readonly db: SqliteDatabase,
     private readonly blobs: BlobStore,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number,
   ) {}
+
+  static async open(
+    db: SqliteDatabase,
+    blobs: BlobStore,
+    now: () => number = Date.now,
+  ) {
+    const vfs = new Vfs(db, blobs, now);
+    await vfs.repair();
+    return vfs;
+  }
 
   subscribe(listener: VfsListener) {
     this.listeners.add(listener);
@@ -242,10 +252,7 @@ export class Vfs {
     const p = normalizePath(path);
     if (p === "/")
       return { path: "/", name: "/", kind: "directory", size: 0, mtimeMs: 0 };
-    const row = await this.db.get<NodeRow>(
-      `SELECT * FROM vfs_nodes WHERE path = ?`,
-      p,
-    );
+    const row = await node(this.db, p);
     if (!row) throw new VfsError("not_found", p);
     return toStat(row);
   }
@@ -381,10 +388,7 @@ export class Vfs {
     await this.db.transaction(async (tx) => {
       const row = await this.fileRow(tx, source);
       await this.requireDirectory(tx, parentOf(target));
-      const existing = await tx.get<NodeRow>(
-        `SELECT * FROM vfs_nodes WHERE path = ?`,
-        target,
-      );
+      const existing = await node(tx, target);
       if (existing?.kind === "directory")
         throw new VfsError("is_directory", target);
       if (row.blob)
@@ -404,7 +408,7 @@ export class Vfs {
     this.emit([target]);
   }
 
-  async repair() {
+  private async repair() {
     await this.db.exec(HOST_TABLES);
     const cut = await this.db.all<{ key: BlobKey }>(
       `SELECT key FROM ${PENDING} WHERE key NOT IN (SELECT key FROM vfs_blobs)`,
@@ -418,10 +422,7 @@ export class Vfs {
     const p = normalizePath(path);
     const extra =
       typeof content === "string" ? encoder.encode(content) : content;
-    const row = await this.db.get<NodeRow>(
-      `SELECT * FROM vfs_nodes WHERE path = ?`,
-      p,
-    );
+    const row = await node(this.db, p);
     if (!row) return this.writeFile(p, extra);
     if (row.kind === "directory") throw new VfsError("is_directory", p);
     if (row.size + extra.length > MAX_FILE_SIZE)
@@ -471,10 +472,7 @@ export class Vfs {
     }
     const created: string[] = [];
     await this.db.transaction(async (tx) => {
-      const existing = await tx.get<{ kind: string }>(
-        `SELECT kind FROM vfs_nodes WHERE path = ?`,
-        p,
-      );
+      const existing = await node(tx, p);
       if (existing) {
         if (existing.kind !== "directory") throw new VfsError("exists", p);
         if (!options.recursive) throw new VfsError("exists", p);
@@ -493,10 +491,7 @@ export class Vfs {
         cursor !== "/";
         cursor = parentOf(cursor)
       ) {
-        const row = await tx.get<{ kind: string }>(
-          `SELECT kind FROM vfs_nodes WHERE path = ?`,
-          cursor,
-        );
+        const row = await node(tx, cursor);
         if (row) {
           if (row.kind !== "directory")
             throw new VfsError("not_directory", cursor);
@@ -535,10 +530,7 @@ export class Vfs {
     if (p === "/") throw new VfsError("invalid", p, "Cannot remove the root");
     let removed = false;
     await this.db.transaction(async (tx) => {
-      const row = await tx.get<NodeRow>(
-        `SELECT * FROM vfs_nodes WHERE path = ?`,
-        p,
-      );
+      const row = await node(tx, p);
       if (!row) {
         if (options.force) return;
         throw new VfsError("not_found", p);
@@ -554,7 +546,7 @@ export class Vfs {
         !options.recursive
       )
         throw new VfsError("not_empty", p);
-      for (const node of [row, ...descendants]) await this.release(tx, node);
+      for (const gone of [row, ...descendants]) await this.release(tx, gone);
       await tx.run(
         `DELETE FROM vfs_nodes WHERE path = ? OR (path > ? AND path < ?)`,
         p,
@@ -578,16 +570,10 @@ export class Vfs {
         "Cannot move a directory into itself",
       );
     await this.db.transaction(async (tx) => {
-      const row = await tx.get<NodeRow>(
-        `SELECT * FROM vfs_nodes WHERE path = ?`,
-        source,
-      );
+      const row = await node(tx, source);
       if (!row) throw new VfsError("not_found", source);
       await this.requireDirectory(tx, parentOf(target));
-      const existing = await tx.get<NodeRow>(
-        `SELECT * FROM vfs_nodes WHERE path = ?`,
-        target,
-      );
+      const existing = await node(tx, target);
       if (existing) {
         if (existing.kind === "directory" || row.kind === "directory")
           throw new VfsError("exists", target);
@@ -606,17 +592,17 @@ export class Vfs {
         `${source}/`,
         `${source}0`,
       );
-      for (const node of moved) {
-        const path = target + node.path.slice(source.length);
+      for (const entry of moved) {
+        const path = target + entry.path.slice(source.length);
         await tx.run(
           `INSERT INTO vfs_nodes (path, parent, kind, size, mtime, chunks, blob) VALUES (?, ?, ?, ?, ?, ?, ?)`,
           path,
           parentOf(path),
-          node.kind,
-          node.size,
-          node.path === source ? this.now() : node.mtime,
-          node.chunks,
-          node.blob,
+          entry.kind,
+          entry.size,
+          entry.path === source ? this.now() : entry.mtime,
+          entry.chunks,
+          entry.blob,
         );
       }
     });
@@ -687,7 +673,6 @@ export class Vfs {
       () => new VfsError("too_large", p),
     );
     const key = newBlobKey();
-    await this.db.exec(HOST_TABLES);
     await this.db.run(`INSERT INTO ${PENDING} (key) VALUES (?)`, key);
     try {
       await this.blobs.put(key, body.stream);
@@ -706,10 +691,7 @@ export class Vfs {
     try {
       await this.db.transaction(async (tx) => {
         await this.requireDirectory(tx, parentOf(p));
-        const existing = await tx.get<NodeRow>(
-          `SELECT * FROM vfs_nodes WHERE path = ?`,
-          p,
-        );
+        const existing = await node(tx, p);
         if (existing?.kind === "directory")
           throw new VfsError("is_directory", p);
         if (
@@ -793,7 +775,6 @@ export class Vfs {
     );
     if (left && left.refs <= 0) {
       await tx.run(`DELETE FROM vfs_blobs WHERE key = ?`, row.blob);
-      await tx.exec(HOST_TABLES);
       await tx.run(
         `INSERT INTO ${TRASH} (key) VALUES (?) ON CONFLICT DO NOTHING`,
         row.blob,
@@ -802,7 +783,6 @@ export class Vfs {
   }
 
   private async emptyTrash() {
-    await this.db.exec(HOST_TABLES);
     const trash = await this.db.all<{ key: BlobKey }>(
       `SELECT key FROM ${TRASH}`,
     );
@@ -857,10 +837,7 @@ export class Vfs {
   }
 
   private async fileRow(db: SqliteExecutor, p: string) {
-    const row = await db.get<NodeRow>(
-      `SELECT * FROM vfs_nodes WHERE path = ?`,
-      p,
-    );
+    const row = await node(db, p);
     if (!row) {
       await this.requireDirectory(db, parentOf(p));
       throw new VfsError("not_found", p);
@@ -891,10 +868,7 @@ export class Vfs {
 
   private async requireDirectory(db: SqliteExecutor, p: string) {
     if (p === "/") return;
-    const row = await db.get<{ kind: string }>(
-      `SELECT kind FROM vfs_nodes WHERE path = ?`,
-      p,
-    );
+    const row = await node(db, p);
     if (!row) throw new VfsError("not_found", p);
     if (row.kind !== "directory") throw new VfsError("not_directory", p);
   }
@@ -940,6 +914,10 @@ export class Vfs {
       await tx.run(`DELETE FROM vfs_chunks WHERE hash = ? AND refs <= 0`, hash);
     }
   }
+}
+
+function node(db: SqliteExecutor, path: string) {
+  return db.get<NodeRow>(`SELECT * FROM vfs_nodes WHERE path = ?`, path);
 }
 
 function toStat(row: NodeRow): VfsStat {
