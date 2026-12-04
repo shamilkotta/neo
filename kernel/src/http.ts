@@ -1,5 +1,5 @@
 import type { Static, TSchema } from "typebox";
-import { tokenFromProtocols } from "@neo/client";
+import { TIMEZONE_HEADER, tokenFromProtocols } from "@neo/client";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -34,6 +34,7 @@ export const withCors = cors({
     "content-type",
     "last-event-id",
     "x-neo-passphrase",
+    TIMEZONE_HEADER,
   ],
   maxAge: 86400,
 });

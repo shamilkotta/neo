@@ -30,6 +30,7 @@ import {
 } from "./types";
 
 export const SOCKET_PROTOCOL = "neo";
+export const TIMEZONE_HEADER = "x-neo-timezone";
 const TOKEN_PREFIX = "bearer.";
 
 export const tokenProtocol = (token: string) =>
@@ -95,6 +96,13 @@ class Http {
     this.fetcher = options.fetch ?? fetch.bind(globalThis);
   }
 
+  protected get headers() {
+    return {
+      authorization: `Bearer ${this.options.token}`,
+      [TIMEZONE_HEADER]: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    };
+  }
+
   protected url(path: string) {
     return this.base + path;
   }
@@ -108,7 +116,7 @@ class Http {
     const response = await this.fetcher(this.url(path), {
       method,
       headers: {
-        authorization: `Bearer ${this.options.token}`,
+        ...this.headers,
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -123,7 +131,7 @@ class Http {
       ...init,
       headers: {
         ...Object.fromEntries(new Headers(init.headers)),
-        authorization: `Bearer ${this.options.token}`,
+        ...this.headers,
       },
     });
     if (!response.ok) throw await apiError(response);
@@ -414,7 +422,7 @@ export class AgentClient extends Http {
     | { kind: "file"; path: string; text: string }
   > {
     const response = await this.fetcher(this.url(`/files${query({ path })}`), {
-      headers: { authorization: `Bearer ${this.options.token}` },
+      headers: this.headers,
     });
     if (!response.ok) throw await apiError(response);
     if ((response.headers.get("content-type") ?? "").includes("json"))

@@ -277,6 +277,32 @@ describe("dreaming", () => {
     expect(seen.at(-1)).toContain("[Biscuit](pets.md)");
   });
 
+  test("a dream schedules a follow-up the agent promised but never scheduled", async () => {
+    await script([{ text: "sure, I'll remind you on Friday" }]);
+    await send("remind me to call the plumber on Friday morning");
+    await idle(neo);
+    await script([
+      {
+        tool: "create_schedule",
+        args: {
+          name: "Call the plumber",
+          prompt: "Remind the person to call the plumber",
+          inMinutes: 60,
+        },
+      },
+      { text: "Scheduled the plumber reminder that was missing." },
+    ]);
+    await dreamNow();
+    await until(
+      async () =>
+        (await neo.call("GET", "/schedules", Schedules)).schedules.some(
+          (s) => s.name === "Call the plumber",
+        ) || undefined,
+      10_000,
+      "the missing reminder scheduled",
+    );
+  });
+
   test("the nightly dream skips when nothing is new", async () => {
     const { due } = await neo.call(
       "POST",
@@ -292,9 +318,9 @@ describe("dreaming", () => {
 describe("schedules", () => {
   const schedules = async () =>
     (await neo.call("GET", "/schedules", Schedules)).schedules;
-  const heartbeat = async () => {
-    const found = (await schedules()).find((s) => s.system === "heartbeat");
-    if (!found) throw new Error("No heartbeat");
+  const dream = async () => {
+    const found = (await schedules()).find((s) => s.system === "dream");
+    if (!found) throw new Error("No dream");
     return found;
   };
   const scheduleById = async (id: string) => {
@@ -352,43 +378,52 @@ describe("schedules", () => {
     );
   });
 
-  test("every agent has a heartbeat; quiet when nothing, shown when news", async () => {
-    const hb = await heartbeat();
-    expect(hb).toMatchObject({
-      enabled: true,
+  test("a quiet routine is hidden when nothing, shown when news", async () => {
+    const routine = await newSchedule({
+      prompt: "anything due?",
+      everyMinutes: 60,
       quiet: true,
-      whenBusy: "skip",
-      spec: { kind: "every", minutes: 60 },
     });
-    await neo.act("PATCH", `/test/schedules/${hb.id}`, { window: null });
     await script([{ text: "QUIET_OK" }]);
-    await due(hb.id);
+    await due(routine.id);
     await wake();
     await idle(neo);
     expect(await transcript(neo)).toEqual([]);
     await script([{ text: "Your 3pm meeting moved" }]);
-    await due(hb.id);
+    await due(routine.id);
     await wake();
     await idle(neo);
     expect(await answers(neo)).toEqual(["Your 3pm meeting moved"]);
-    expect((await heartbeat()).nextAt).toBeGreaterThan(
+    expect((await scheduleById(routine.id)).nextAt).toBeGreaterThan(
       Date.now() + 55 * 60_000,
     );
-    expect((await runs(hb.id)).map((r) => r.status)).toEqual(["sent", "sent"]);
-    await expect(neo.act("PATCH", `/schedules/${hb.id}`, {})).rejects.toThrow(
-      /enabled/,
-    );
-    await expect(neo.act("DELETE", `/schedules/${hb.id}`)).rejects.toThrow();
-    await neo.act("PATCH", `/schedules/${hb.id}`, { enabled: false });
-    expect((await heartbeat()).nextAt).toBeNull();
+    expect((await runs(routine.id)).map((r) => r.status)).toEqual([
+      "sent",
+      "sent",
+    ]);
   });
 
-  test("the agent can change its own heartbeat and create a routine", async () => {
-    const hb = await heartbeat();
+  test("built-in schedules cannot be turned off or deleted", async () => {
+    const builtIn = await dream();
+    await expect(
+      neo.act("PATCH", `/schedules/${builtIn.id}`, { enabled: false }),
+    ).rejects.toThrow(/built in/);
+    await expect(
+      neo.act("DELETE", `/schedules/${builtIn.id}`),
+    ).rejects.toThrow();
+    expect((await dream()).enabled).toBe(true);
+  });
+
+  test("the agent cannot change a built-in schedule but can create a routine", async () => {
+    const builtIn = await dream();
     await script([
       {
         tool: "update_schedule",
-        args: { scheduleId: hb.id, everyMinutes: 15 },
+        args: { scheduleId: builtIn.id, everyMinutes: 15 },
+      },
+      {
+        tool: "delete_schedule",
+        args: { scheduleId: builtIn.id },
       },
       {
         tool: "create_schedule",
@@ -400,11 +435,9 @@ describe("schedules", () => {
       },
       { text: "done" },
     ]);
-    await send(
-      "check on me every 15 minutes, and review the week every Monday",
-    );
+    await send("dream every 15 minutes, and review the week every Monday");
     await idle(neo);
-    expect((await heartbeat()).spec).toEqual({ kind: "every", minutes: 15 });
+    expect((await dream()).spec).toEqual(builtIn.spec);
     const weekly = (await schedules()).find((s) => s.name === "Weekly review");
     expect(weekly?.spec).toEqual({ kind: "cron", expr: "0 9 * * 1" });
     expect(weekly?.nextAt).toBeGreaterThan(Date.now());
@@ -424,17 +457,20 @@ describe("schedules", () => {
     expect(after.nextAt).toBeGreaterThan(Date.now() + 25 * 60_000);
   });
 
-  test("busy and backlog: the heartbeat skips, a routine does not pile up", async () => {
-    const hb = await heartbeat();
-    await neo.act("PATCH", `/test/schedules/${hb.id}`, { window: null });
+  test("busy and backlog: a skip-when-busy routine skips, a queued one does not pile up", async () => {
+    const skipper = await newSchedule({
+      prompt: "skip when busy",
+      everyMinutes: 60,
+      whenBusy: "skip",
+    });
     const schedule = await newSchedule({ prompt: "routine", everyMinutes: 30 });
     await neo.act("POST", "/pause");
-    await due(hb.id);
+    await due(skipper.id);
     await due(schedule.id, 2000);
     await wake();
     await due(schedule.id, 1000);
     await wake();
-    expect((await runs(hb.id)).map((r) => r.reason)).toEqual(["busy"]);
+    expect((await runs(skipper.id)).map((r) => r.reason)).toEqual(["busy"]);
     expect((await runs(schedule.id)).map((r) => [r.status, r.reason])).toEqual([
       ["skipped", "previous_pending"],
       ["sent", null],
@@ -507,7 +543,7 @@ describe("schedules", () => {
     await idle(neo);
     expect(await answers(neo)).toEqual(["fired after restart"]);
     expect(
-      (await schedules()).filter((s) => s.system === "heartbeat"),
+      (await schedules()).filter((s) => s.system === "dream"),
     ).toHaveLength(1);
   });
 });

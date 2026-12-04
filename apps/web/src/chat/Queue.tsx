@@ -16,7 +16,9 @@ import { IconButton } from "../ui/Button";
 export function Queue({ session }: { session: AgentSession }) {
   const all = session.queue.use();
   const pending = session.pending.use();
-  const queue = all.filter((m) => !pending.some((p) => p.id === m.id));
+  const queue = all.filter(
+    (m) => m.source === "user" && !pending.some((p) => p.id === m.id),
+  );
   const state = session.state.use();
   const [open, setOpen] = useState(true);
   const [editing, setEditing] = useState<string | null>(null);

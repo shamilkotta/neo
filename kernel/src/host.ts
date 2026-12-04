@@ -39,7 +39,6 @@ export interface CoordinatorPorts {
   capabilities: Capabilities;
   cells(instance: string): Cells;
   clients: Clients;
-  timezone?: string;
   test?: boolean;
   now?: () => number;
 }

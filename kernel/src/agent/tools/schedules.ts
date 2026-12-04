@@ -111,8 +111,8 @@ export function scheduleTools(services: ToolServices) {
       throw error;
     }
   };
-  return [
-    defineTool({
+  return {
+    create: defineTool({
       name: "create_schedule",
       description:
         "Schedule yourself: you get the prompt back as a message at that time, even if nobody writes to you. Use it for reminders and follow-ups (at or inMinutes: once) and for anything regular (everyMinutes or cron: repeating), instead of relying on the person to remind you.",
@@ -129,10 +129,10 @@ export function scheduleTools(services: ToolServices) {
         return json({ created: await view(schedule) });
       },
     }),
-    defineTool({
+    list: defineTool({
       name: "list_schedules",
       description:
-        "List your schedules (reminders, routines, the heartbeat): what each does and when it fires next.",
+        "List your schedules (reminders, routines, built-in dreaming): what each does and when it fires next.",
       parameters: Type.Object({
         all: Type.Optional(
           Type.Boolean({
@@ -146,10 +146,10 @@ export function scheduleTools(services: ToolServices) {
         return json({ schedules: await Promise.all(list.map(view)) });
       },
     }),
-    defineTool({
+    update: defineTool({
       name: "update_schedule",
       description:
-        "Change a schedule: its timing, prompt, window or settings, or turn it off and on (enabled). This is also how you change your heartbeat.",
+        "Change a schedule: its timing, prompt, window or settings, or turn it off and on (enabled). Built-in schedules cannot be changed.",
       parameters: Type.Object({
         scheduleId: Type.String({ minLength: 1 }),
         ...fields,
@@ -166,9 +166,10 @@ export function scheduleTools(services: ToolServices) {
         return json({ updated: await view(schedule) });
       },
     }),
-    defineTool({
+    remove: defineTool({
       name: "delete_schedule",
-      description: "Delete a schedule that is no longer needed.",
+      description:
+        "Delete a schedule that is no longer needed. Built-in schedules cannot be deleted.",
       parameters: Type.Object({ scheduleId: Type.String({ minLength: 1 }) }),
       replay: "safe",
       execute: async (args) => {
@@ -181,5 +182,5 @@ export function scheduleTools(services: ToolServices) {
         return json({ deleted: args.scheduleId });
       },
     }),
-  ];
+  };
 }

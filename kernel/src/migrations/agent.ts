@@ -208,4 +208,13 @@ const baseline: Migration = {
   },
 };
 
-export const AGENT_MIGRATIONS: Migration[] = [baseline];
+const removeHeartbeat: Migration = {
+  name: "remove_heartbeat",
+  up: (tx) =>
+    execAll(tx, [
+      `DELETE FROM neo_schedule_runs WHERE schedule_id IN (SELECT id FROM neo_schedules WHERE system = 'heartbeat')`,
+      `DELETE FROM neo_schedules WHERE system = 'heartbeat'`,
+    ]),
+};
+
+export const AGENT_MIGRATIONS: Migration[] = [baseline, removeHeartbeat];

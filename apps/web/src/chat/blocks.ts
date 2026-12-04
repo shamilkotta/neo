@@ -22,7 +22,6 @@ export type Block =
       kind: "input";
       key: string;
       message: InputMessage;
-      steered: boolean;
       turn?: Turn;
     }
   | { kind: "reply"; key: string; turnId: string | null; segments: Segment[] }
@@ -30,6 +29,7 @@ export type Block =
 
 export function toBlocks(
   items: TranscriptItem[],
+  waiting: InputMessage[],
   turns: Record<string, Turn>,
   names: (id: string) => string,
 ): Block[] {
@@ -52,24 +52,21 @@ export function toBlocks(
 
   const push = (s: Segment) => reply?.segments.push(s);
 
+  const shown = new Set<string>();
+  const input = (m: InputMessage, turn?: Turn) => {
+    shown.add(m.id);
+    const day = new Date(m.at).toDateString();
+    if (day !== lastDay) {
+      lastDay = day;
+      blocks.push({ kind: "day", key: `day-${m.id}`, at: m.at });
+    }
+    blocks.push({ kind: "input", key: m.id, message: m, turn });
+  };
+
   for (const item of items) {
     if (item.type === "input") {
       reply = null;
-      const turn = turns[item.turnId];
-      for (const m of item.messages) {
-        const day = new Date(m.at).toDateString();
-        if (day !== lastDay) {
-          lastDay = day;
-          blocks.push({ kind: "day", key: `day-${m.id}`, at: m.at });
-        }
-        blocks.push({
-          kind: "input",
-          key: m.id,
-          message: m,
-          steered: item.steered,
-          turn,
-        });
-      }
+      for (const m of item.messages) input(m, turns[item.turnId]);
       continue;
     }
     if (item.type === "assistant") {
@@ -124,5 +121,6 @@ export function toBlocks(
       });
     }
   }
+  for (const m of waiting) if (!shown.has(m.id)) input(m);
   return blocks;
 }

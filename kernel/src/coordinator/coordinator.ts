@@ -34,7 +34,7 @@ import { Changes } from "../services/changes";
 import { ModelCatalog, ProviderStore } from "../services/providers";
 import type { ProviderConfig } from "../services/providers";
 import { Secrets } from "../services/secrets";
-import { Settings } from "../services/settings";
+import { isTimezone, Settings } from "../services/settings";
 import { TEST_MODEL } from "../testing";
 import { serveShared, type SharedRequest } from "../vfs/mount";
 import { Vfs } from "../vfs/vfs";
@@ -139,8 +139,6 @@ export class NeoCoordinator {
     await setMeta(db, "epoch", "1");
     await setMeta(db, "revision", "1");
     if (this.instance_) await setMeta(db, "instance", this.instance_);
-    if (this.host.timezone)
-      await new Settings(db).update({ timezone: this.host.timezone });
     await this.setState("active");
     await this.start();
     await this.services().registry.ensurePrimary();
@@ -251,6 +249,12 @@ export class NeoCoordinator {
         this.cell(a.id).configChanged(revision),
       ),
     );
+  }
+
+  async adoptTimezone(timezone: string) {
+    if (this.state_ !== "active" || !isTimezone(timezone)) return;
+    if (await this.services().settings.isSet("timezone")) return;
+    await this.updateSettings({ timezone });
   }
 
   async updateSettings(change: Partial<SettingsShape>) {

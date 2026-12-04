@@ -7,6 +7,7 @@ export {
   type Connection,
   type SignalHandlers,
   SOCKET_PROTOCOL,
+  TIMEZONE_HEADER,
   tokenProtocol,
   tokenFromProtocols,
 } from "./client";

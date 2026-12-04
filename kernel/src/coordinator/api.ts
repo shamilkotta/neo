@@ -6,6 +6,7 @@ import {
   ProviderConfig,
   ProviderId,
   SettingsChange,
+  TIMEZONE_HEADER,
   type Status,
 } from "@neo/client";
 import { Type } from "typebox";
@@ -22,8 +23,10 @@ export function coordinatorApi(neo: NeoCoordinator) {
   const live = () => neo.services();
   const providers = async () => ({ providers: await live().providers.list() });
 
-  app.use(async (_c, next) => {
+  app.use(async (c, next) => {
     await neo.finishDeletes();
+    const timezone = c.req.header(TIMEZONE_HEADER);
+    if (timezone) await neo.adoptTimezone(timezone);
     await next();
   });
 

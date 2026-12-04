@@ -54,7 +54,7 @@ import { historyTools } from "./agent/tools/history";
 import { dreamTools, memoryTools } from "./agent/tools/memory";
 import type { ToolServices } from "./agent/tools/shared";
 import { scheduleTools } from "./agent/tools/schedules";
-import { DREAM, HEARTBEAT, Schedules } from "./agent/schedules";
+import { DREAM, Schedules } from "./agent/schedules";
 import { Dreams } from "./agent/dreams";
 import { wikiHealth } from "./agent/wiki";
 import { agentApi } from "./api";
@@ -111,6 +111,7 @@ const TRANSCRIPT_EVENTS = new Set([
   "message_end",
   "tool_execution_end",
   "run_end",
+  "submission",
 ]);
 
 export class NeoAgent {
@@ -825,15 +826,20 @@ export class NeoAgent {
       name: "memory",
       tools: [...memoryTools(services), ...historyTools(services)],
     });
+    const schedulingTools = scheduleTools(services);
     const dreamExtension = defineExtension({
       name: "dream",
       sections: [
         section("dreaming", async () => {
           const { profile } = await self.get();
-          return `You are ${profile.name}, a persistent personal agent, in your dreaming pass: offline memory consolidation between conversations. The person's timezone is ${await this.timezone().catch(() => "UTC")}. Work only on your memory and wiki; you cannot message anyone. History is the ground truth: never record what it does not support.`;
+          return `You are ${profile.name}, a persistent personal agent, in your dreaming pass: offline memory consolidation between conversations. The person's timezone is ${await this.timezone().catch(() => "UTC")}. Work only on your memory, your wiki and missing schedules; you cannot message anyone. History is the ground truth: never record what it does not support.`;
         }),
       ],
-      tools: dreamTools(services),
+      tools: [
+        ...dreamTools(services),
+        schedulingTools.list,
+        schedulingTools.create,
+      ],
     });
     this.dreamExtension = dreamExtension;
     registry.install(files);
@@ -849,7 +855,7 @@ export class NeoAgent {
           timezone: () => this.timezone(),
         }),
         tools: [
-          ...scheduleTools(services),
+          ...Object.values(schedulingTools),
           ...fileTools(services),
           ...askTools(services),
           ...teamTools({
@@ -878,7 +884,6 @@ export class NeoAgent {
     await mailbox.recover();
     await dreams.recover();
     const timezone = await this.timezone().catch(() => "UTC");
-    await schedules.ensureSystem("heartbeat", HEARTBEAT, timezone);
     await schedules.ensureSystem("dream", DREAM, timezone);
     harness.resume();
     await this.arm();

@@ -20,24 +20,6 @@ export type {
 
 export const QUIET_REPLY = "QUIET_OK";
 
-export const HEARTBEAT_PROMPT = `This is your periodic heartbeat; nobody sent a message.
-Look at your memories and files you keep for yourself (for example /notes) for anything due now that no schedule covers.
-If something needs doing now, do it, and say briefly what you did or what the person should know.
-Don't pick up past conversations: an offer or question the person didn't answer is not a request.
-Your schedules (list_schedules) fire on their own: never do their work here. Only fix them: missing, wrong, or no longer needed.
-If something should happen regularly, create a schedule for it instead of relying on the heartbeat.`;
-
-export const HEARTBEAT: ScheduleInput = {
-  name: "Heartbeat",
-  prompt: HEARTBEAT_PROMPT,
-  everyMinutes: 60,
-  window: { start: "08:00", end: "22:00" },
-  whenBusy: "skip",
-  missed: "skip",
-  quiet: true,
-  enabled: true,
-};
-
 export const DREAM: ScheduleInput = {
   name: "Dreaming",
   prompt:
@@ -202,9 +184,18 @@ export class Schedules {
     return row ? toSchedule(row) : undefined;
   }
 
-  async update(id: string, change: ScheduleInput, timezone: string) {
+  async update(
+    id: string,
+    change: ScheduleInput,
+    timezone: string,
+    options: { builtIn?: boolean } = {},
+  ) {
     const current = await this.get(id);
     if (!current) return undefined;
+    if (current.system && !options.builtIn)
+      throw new ScheduleError(
+        `${current.name} is built in and cannot be changed`,
+      );
     const time = this.now();
     const fields = resolve(current, change, time, timezone);
     const retimed =
@@ -243,7 +234,7 @@ export class Schedules {
     if (!current) return false;
     if (current.system)
       throw new ScheduleError(
-        `${current.name} is built in; turn it off instead (enabled: false)`,
+        `${current.name} is built in and cannot be deleted`,
       );
     await this.db.transaction(async (tx) => {
       await tx.run(`DELETE FROM neo_schedules WHERE id = ?`, id);

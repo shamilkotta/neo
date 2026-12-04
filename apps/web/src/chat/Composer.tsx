@@ -12,9 +12,8 @@ import {
   useState,
 } from "react";
 import type { AgentSession } from "../state/agent";
-import { bytes, errorText } from "../lib/format";
+import { bytes } from "../lib/format";
 import { toast } from "../lib/toast";
-import { Spinner } from "../ui/Avatar";
 
 export interface ComposerHandle {
   focus: () => void;
@@ -40,11 +39,9 @@ export function Composer({
     () => sessionStorage.getItem(draftKey(session.id)) ?? "",
   );
   const [files, setFiles] = useState<File[]>([]);
-  const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const state = session.state.use();
-  const running = !!state?.turn;
   const paused = state?.state === "active" && state.agent.paused;
 
   const add = (list: FileList | File[] | null) => {
@@ -88,24 +85,15 @@ export function Composer({
 
   const empty = !text.trim() && files.length === 0;
 
-  const submit = async () => {
+  const submit = () => {
+    if (empty) return;
     const value = text.trim();
-    if (empty || sending) return;
     const sent = files;
-    setSending(true);
     setText("");
     setFiles([]);
-    try {
-      const { queued } = await session.send(value, sent);
-      if (queued) toast("Queued — Neo will get to it after this turn");
-    } catch (err) {
-      setText(value);
-      setFiles(sent);
+    session.send(value, sent).catch((err) => {
       if (err instanceof NeoApiError && err.body.setup === true) onNeedsSetup();
-      toast(errorText(err), "error");
-    } finally {
-      setSending(false);
-    }
+    });
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -116,7 +104,7 @@ export function Composer({
       !matchMedia("(pointer: coarse)").matches
     ) {
       e.preventDefault();
-      void submit();
+      submit();
     }
   };
 
@@ -136,7 +124,6 @@ export function Composer({
               <Pending
                 key={`${f.name}-${f.size}-${i}`}
                 file={f}
-                busy={sending}
                 onRemove={() =>
                   setFiles((all) => all.filter((_, j) => j !== i))
                 }
@@ -159,7 +146,6 @@ export function Composer({
             type="button"
             aria-label="Attach files"
             title="Attach files"
-            disabled={sending}
             onClick={() => picker.current?.click()}
             className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"
           >
@@ -177,25 +163,19 @@ export function Composer({
             placeholder={
               paused
                 ? `${name} is paused, messages will wait`
-                : running
-                  ? "Queue a follow-up…"
-                  : `Message ${name}`
+                : `Message ${name}`
             }
             className="block max-h-[280px] min-h-8 flex-1 resize-none bg-transparent px-1.5 py-[5px] text-[14.5px] leading-[22px] outline-none placeholder:text-faint focus-visible:outline-none"
           />
           <button
             type="button"
-            aria-label={running ? "Queue" : "Send"}
-            title={running ? "Queue" : "Send"}
-            disabled={empty || sending}
-            onClick={() => void submit()}
+            aria-label="Send"
+            title="Send"
+            disabled={empty}
+            onClick={() => submit()}
             className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-[transform,opacity] active:scale-90 disabled:opacity-20"
           >
-            {sending ? (
-              <Spinner />
-            ) : (
-              <ArrowUp className="size-4" strokeWidth={2.4} />
-            )}
+            <ArrowUp className="size-4" strokeWidth={2.4} />
           </button>
         </div>
       </div>
@@ -203,15 +183,7 @@ export function Composer({
   );
 }
 
-function Pending({
-  file,
-  busy,
-  onRemove,
-}: {
-  file: File;
-  busy: boolean;
-  onRemove: () => void;
-}) {
+function Pending({ file, onRemove }: { file: File; onRemove: () => void }) {
   const url = useMemo(
     () => (file.type.startsWith("image/") ? URL.createObjectURL(file) : null),
     [file],
@@ -241,20 +213,14 @@ function Pending({
           </div>
         </div>
       )}
-      {busy ? (
-        <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/30 text-white">
-          <Spinner />
-        </div>
-      ) : (
-        <button
-          type="button"
-          aria-label={`Remove ${file.name}`}
-          onClick={onRemove}
-          className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-accent text-accent-fg opacity-0 shadow transition-opacity group-hover:opacity-100 max-sm:opacity-100"
-        >
-          <X className="size-3" strokeWidth={3} />
-        </button>
-      )}
+      <button
+        type="button"
+        aria-label={`Remove ${file.name}`}
+        onClick={onRemove}
+        className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-accent text-accent-fg opacity-0 shadow transition-opacity group-hover:opacity-100 max-sm:opacity-100"
+      >
+        <X className="size-3" strokeWidth={3} />
+      </button>
     </div>
   );
 }

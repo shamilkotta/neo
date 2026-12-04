@@ -158,6 +158,7 @@ export async function readTranscript(
     items: items.filter((i) => !i.turnId || !quiet.has(i.turnId)),
     turns: Object.fromEntries(turns),
     before: more ? (entries[0]?.id ?? null) : null,
+    waiting: options.before === undefined ? await mailbox.waiting() : [],
   };
 }
 

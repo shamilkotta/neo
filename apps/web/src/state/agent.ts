@@ -3,6 +3,7 @@ import type {
   AgentId,
   AgentState,
   AgentTopic,
+  InputMessage,
   MailboxMessage,
   NeoClient,
   TranscriptItem,
@@ -18,6 +19,7 @@ export interface Thread {
   items: TranscriptItem[];
   turns: Record<string, Turn>;
   older: number | null;
+  waiting: InputMessage[];
   loaded: boolean;
 }
 
@@ -25,11 +27,19 @@ export interface Pending {
   key: string;
   text: string;
   files: string[];
+  uploads: File[];
   at: number;
   id?: string;
+  error?: string;
 }
 
-const EMPTY: Thread = { items: [], turns: {}, older: null, loaded: false };
+const EMPTY: Thread = {
+  items: [],
+  turns: {},
+  older: null,
+  waiting: [],
+  loaded: false,
+};
 const PAGE = 100;
 
 export class AgentSession {
@@ -72,7 +82,13 @@ export class AgentSession {
       const current = this.thread.get();
       if (!current.loaded) {
         const page = await this.client.transcript({ limit: PAGE });
-        this.thread.set({ ...page, older: page.before, loaded: true });
+        this.thread.set({
+          items: page.items,
+          turns: page.turns,
+          older: page.before,
+          waiting: page.waiting,
+          loaded: true,
+        });
       } else {
         const from = openFrom(current);
         this.thread.set(
@@ -133,24 +149,39 @@ export class AgentSession {
         ],
         turns: { ...page.turns, ...current.turns },
         older: page.before,
+        waiting: current.waiting,
         loaded: true,
       }));
     });
   };
 
-  send = async (text: string, files: File[]) => {
+  private outbox: Promise<unknown> = Promise.resolve();
+
+  send = (text: string, files: File[]) => {
     const key = `web-${crypto.randomUUID()}`;
-    const running = !!this.state.get()?.turn;
-    if (!running)
-      this.pending.set((all) => [
-        ...all,
-        {
-          key,
-          text,
-          files: files.map((f) => f.name || "file"),
-          at: Date.now(),
-        },
-      ]);
+    this.pending.set((all) => [
+      ...all,
+      {
+        key,
+        text,
+        files: files.map((f) => f.name || "file"),
+        uploads: files,
+        at: Date.now(),
+      },
+    ]);
+    const delivery = this.outbox.then(() => this.deliver(key, text, files));
+    this.outbox = delivery.catch(() => {});
+    return delivery;
+  };
+
+  retry = (key: string) => {
+    const failed = this.pending.get().find((p) => p.key === key);
+    if (!failed?.error) return Promise.resolve();
+    this.pending.set((all) => all.filter((p) => p.key !== key));
+    return this.send(failed.text, failed.uploads);
+  };
+
+  private async deliver(key: string, text: string, files: File[]) {
     try {
       const attachments = [];
       for (const file of files)
@@ -160,15 +191,18 @@ export class AgentSession {
         ...(attachments.length ? { attachments } : {}),
       });
       this.pending.set((all) =>
-        all.map((p) => (p.key === key ? { ...p, id: message.id } : p)),
+        all.map((p) =>
+          p.key === key ? { ...p, id: message.id, uploads: [] } : p,
+        ),
       );
       this.settlePending();
-      return { queued: running };
     } catch (e) {
-      this.pending.set((all) => all.filter((p) => p.key !== key));
+      this.pending.set((all) =>
+        all.map((p) => (p.key === key ? { ...p, error: errorText(e) } : p)),
+      );
       throw e;
     }
-  };
+  }
 
   private async guard(run: () => Promise<void>) {
     try {
@@ -182,13 +216,13 @@ export class AgentSession {
   private settlePending() {
     const state = this.state.get();
     if (!state) return;
-    const shown = new Set(
-      this.thread
-        .get()
-        .items.flatMap((i) =>
-          i.type === "input" ? i.messages.map((m) => m.id) : [],
-        ),
-    );
+    const thread = this.thread.get();
+    const shown = new Set([
+      ...thread.items.flatMap((i) =>
+        i.type === "input" ? i.messages.map((m) => m.id) : [],
+      ),
+      ...thread.waiting.map((m) => m.id),
+    ]);
     const paused = state.state === "active" && state.agent.paused;
     const parked = new Set(paused ? this.queue.get().map((m) => m.id) : []);
     this.pending.set((all) => {
@@ -219,12 +253,14 @@ function mergeTail(
       items: page.items,
       turns: page.turns,
       older: page.before,
+      waiting: page.waiting,
       loaded: true,
     };
   return {
     items: [...current.items.filter((i) => i.entryId < from), ...page.items],
     turns: { ...current.turns, ...page.turns },
     older: current.older,
+    waiting: page.waiting,
     loaded: true,
   };
 }

@@ -271,7 +271,6 @@ export const InputMessage = Type.Object({
   attachments: Type.Array(Attachment),
   answer: Type.Optional(QuestionAnswer),
   from: Type.Optional(AgentRef),
-  routine: Type.Optional(Type.String()),
   at: Type.Number(),
 });
 export type InputMessage = Static<typeof InputMessage>;
@@ -346,6 +345,7 @@ export const TranscriptPage = Type.Object({
   items: Type.Array(TranscriptItem),
   turns: Type.Record(Type.String(), Turn),
   before: Nullable(Type.Number()),
+  waiting: Type.Array(InputMessage),
 });
 export type TranscriptPage = Static<typeof TranscriptPage>;
 

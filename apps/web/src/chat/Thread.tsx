@@ -19,6 +19,7 @@ import {
   TriangleAlert,
   UserPen,
   UserPlus,
+  RotateCw,
 } from "lucide-react";
 import {
   memo,
@@ -58,8 +59,8 @@ export function Thread({
     return (id: string) => byId.get(id) ?? "an agent";
   }, [agents]);
   const blocks = useMemo(
-    () => toBlocks(thread.items, thread.turns, names),
-    [thread.items, thread.turns, names],
+    () => toBlocks(thread.items, thread.waiting, thread.turns, names),
+    [thread.items, thread.waiting, thread.turns, names],
   );
   const scroller = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -198,12 +199,7 @@ const BlockView = memo(function BlockView({
       );
     case "input":
       return (
-        <InputView
-          client={client}
-          message={block.message}
-          steered={block.steered}
-          turn={block.turn}
-        />
+        <InputView client={client} message={block.message} turn={block.turn} />
       );
     case "reply":
       return (
@@ -215,16 +211,15 @@ const BlockView = memo(function BlockView({
 function InputView({
   client,
   message: m,
-  steered,
   turn,
 }: {
   client: AgentClient;
   message: InputMessage;
-  steered: boolean;
   turn?: Turn;
 }) {
   const failed =
     turn && (turn.status === "failed" || turn.status === "interrupted");
+  if (m.source === "schedule") return null;
   if (m.source !== "user") return <Marker message={m} />;
   return (
     <div className="turn group mt-2 flex flex-col items-end gap-0.5">
@@ -248,7 +243,6 @@ function InputView({
         )
       )}
       <div className="flex h-5 items-center gap-1 text-[11.5px] text-faint">
-        {steered && <span>Joined the running turn ·</span>}
         <span className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 max-sm:hidden">
           {m.text && <CopyButton text={m.text} />}
           {clock(m.at)}
@@ -266,14 +260,11 @@ function InputView({
 
 function Marker({ message: m }: { message: InputMessage }) {
   const [open, setOpen] = useState(false);
-  const Icon =
-    m.source === "schedule" ? AlarmClock : m.source === "agent" ? Bot : Info;
+  const Icon = m.source === "agent" ? Bot : Info;
   const label =
-    m.source === "schedule"
-      ? `Routine · ${m.routine ?? "ran"}`
-      : m.source === "agent"
-        ? `Message from ${m.from?.name ?? "an agent"}`
-        : "System note";
+    m.source === "agent"
+      ? `Message from ${m.from?.name ?? "an agent"}`
+      : "System note";
   return (
     <div className="turn my-3 flex flex-col items-center gap-2">
       <button
@@ -408,6 +399,23 @@ function PendingView({ session }: { session: AgentSession }) {
       {p.text && (
         <div className="max-w-[80%] rounded-[20px] bg-bubble-me px-3.5 py-2 text-[14.5px] leading-[22px] whitespace-pre-wrap [overflow-wrap:anywhere]">
           {p.text}
+        </div>
+      )}
+      {p.error && (
+        <div className="flex items-center gap-1.5 text-[12px] text-danger">
+          <span title={p.error} className="flex items-center gap-1">
+            <TriangleAlert className="size-3.5" />
+            Failed
+          </span>
+          ·
+          <button
+            type="button"
+            onClick={() => void session.retry(p.key).catch(() => {})}
+            className="flex items-center gap-1 font-medium hover:underline"
+          >
+            <RotateCw className="size-3" />
+            Retry
+          </button>
         </div>
       )}
     </div>

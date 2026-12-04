@@ -248,11 +248,6 @@ function AgentRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className="truncate text-[14.5px] font-semibold">{a.name}</span>
-          {a.status?.queued ? (
-            <span className="ml-auto rounded-full bg-brand px-1.5 text-[11px] leading-4 font-semibold text-white tabular-nums">
-              {a.status.queued}
-            </span>
-          ) : null}
         </span>
         <span
           className={cn(

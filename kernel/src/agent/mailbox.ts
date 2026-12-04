@@ -148,6 +148,27 @@ export class Mailbox {
     return rows.map(toMessage);
   }
 
+  async waiting() {
+    const rows = await this.db.all<MessageRow>(
+      `SELECT * FROM neo_mailbox WHERE status IN ('starting', 'running') AND source = 'user' ORDER BY started_at, position, created_at`,
+    );
+    const placed = new Map<SubmissionId, boolean>();
+    const waiting = [];
+    for (const row of rows) {
+      const id = row.pi_submission;
+      if (id !== null && isSubmissionId(id)) {
+        if (!placed.has(id)) {
+          const submission = await this.harness.submission(id, context);
+          const record = await submission?.status(context);
+          placed.set(id, record !== undefined && record.status !== "queued");
+        }
+        if (placed.get(id)) continue;
+      }
+      waiting.push(inputMessage(toMessage(row)));
+    }
+    return waiting;
+  }
+
   async turn(id: string) {
     const row = await this.db.get<TurnRow>(
       `SELECT * FROM neo_turns WHERE id = ?`,
@@ -554,7 +575,7 @@ export class Mailbox {
         `UPDATE neo_mailbox SET status = 'queued', turn_id = NULL, steered = 0, pi_submission = NULL, started_at = NULL WHERE id = ?`,
         messageId,
       );
-      this.changes.touch("queue", "status");
+      this.changes.touch("queue", "status", "transcript");
       void this.drain();
       return;
     }
@@ -712,7 +733,6 @@ function inputMessage(m: MailboxMessage) {
     attachments: m.attachments,
     ...(answerOf(m) ? { answer: answerOf(m) } : {}),
     ...(m.source === "agent" ? { from: m.meta.from } : {}),
-    ...(m.source === "schedule" ? { routine: m.meta.name } : {}),
     at: m.createdAt,
   };
 }

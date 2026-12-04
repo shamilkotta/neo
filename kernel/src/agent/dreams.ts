@@ -279,7 +279,8 @@ Do this, in order:
 3. Capture what is missing and will still matter in weeks: preferences, lasting facts, decisions, commitments, and tested rules with how you know them and the traps around them. Record the basis honestly: "person" when they said it, "checked" when the history or a file shows it, "inferred" otherwise. Skip what can be read again cheaply and passing task state.
 4. Keep the wiki: put detail and cross-message synthesis in pages, quoting key terms, names, numbers and dates exactly. Move detail out of essential memories into a page and leave a short memory that points to it. Link related pages with relative Markdown links, and keep ${WIKI_INDEX} short.
 5. Fix the wiki's health (below): repoint or remove dangling links, link or merge orphan pages, and keep the whole wiki under its budget. It must stay much smaller than the history it summarizes: merge and prune instead of growing.
-6. End with a short report: what you changed and why, in a few lines.
+6. Catch commitments that would otherwise be dropped: a reminder, follow-up or promise in the history or your notes with a time still ahead and no schedule for it (list_schedules). Create it with create_schedule, worded as the reminder you will get then. Skip what a schedule already covers, what is past, and anything the person declined or did not ask for.
+7. End with a short report: what you changed and why, in a few lines.
 
 Memories: ${total} of ${MEMORY_LIMIT}; essential ones share ${ESSENTIAL_BUDGET_BYTES} bytes (${essential.length} now).
 Least recently checked:

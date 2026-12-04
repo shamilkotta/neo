@@ -267,7 +267,13 @@ function describe(s: Schedule) {
 function Routines({ session }: { session: AgentSession }) {
   const version = session.schedulesVersion.use();
   const { value: schedules, error } = useLoad(
-    useCallback(() => session.client.schedules(), [session, version]),
+    useCallback(
+      () =>
+        session.client
+          .schedules()
+          .then((all) => all.filter((s) => s.system === null)),
+      [session, version],
+    ),
   );
   if (error) return <p className="pt-2 text-[13px] text-danger">{error}</p>;
   if (!schedules)
@@ -294,8 +300,7 @@ function Routines({ session }: { session: AgentSession }) {
   return (
     <div className="flex flex-col gap-2 pt-2">
       <p className="px-1 pb-1 text-[12.5px] text-muted">
-        Everything the agent does on its own time: reminders, routines and the
-        heartbeat.
+        Everything the agent does on its own time: reminders and routines.
       </p>
       {schedules.map((s) => (
         <div
@@ -311,11 +316,6 @@ function Routines({ session }: { session: AgentSession }) {
                 <span className="truncate text-[13.5px] font-medium">
                   {s.name}
                 </span>
-                {s.createdBy === "system" && (
-                  <span className="rounded-md bg-sunken px-1.5 text-[10.5px] font-medium text-muted">
-                    system
-                  </span>
-                )}
               </div>
               <div className="mt-0.5 text-[12px] text-muted">
                 {describe(s)}

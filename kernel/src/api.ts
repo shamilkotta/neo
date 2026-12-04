@@ -294,6 +294,7 @@ function testApi(neo: NeoAgent, test: TestHooks) {
       c.req.valid("param").id,
       c.req.valid("json"),
       await neo.timezone(),
+      { builtIn: true },
     );
     if (!schedule) throw new HttpError(404, "No such schedule");
     await neo.schedulesChanged();

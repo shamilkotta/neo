@@ -19,10 +19,7 @@ const SETTING_KEYS = Object.keys(SettingsShape.properties).filter(isSettingKey);
 export class Settings {
   private cache: SettingsShape | undefined;
 
-  constructor(
-    private readonly db: SqliteDatabase,
-    private readonly timezone?: string,
-  ) {}
+  constructor(private readonly db: SqliteDatabase) {}
 
   async all() {
     if (this.cache) return this.cache;
@@ -40,7 +37,6 @@ export class Settings {
     );
     this.cache = parse(SettingsShape, {
       ...DEFAULTS,
-      ...(this.timezone ? { timezone: this.timezone } : {}),
       ...stored,
     });
     return this.cache;
@@ -48,6 +44,14 @@ export class Settings {
 
   async get<K extends keyof SettingsShape>(key: K) {
     return (await this.all())[key];
+  }
+
+  async isSet(key: SettingKey) {
+    const row = await this.db.get<{ key: string }>(
+      `SELECT key FROM neo_settings WHERE key = ?`,
+      key,
+    );
+    return row !== undefined;
   }
 
   async update(change: SettingsChange) {
@@ -66,10 +70,15 @@ export class Settings {
   }
 }
 
-function checkTimezone(timezone: string) {
+export function isTimezone(timezone: string) {
   try {
     new Intl.DateTimeFormat("en", { timeZone: timezone }).format();
+    return true;
   } catch {
-    throw new Error(`Unknown timezone ${timezone}`);
+    return false;
   }
+}
+
+function checkTimezone(timezone: string) {
+  if (!isTimezone(timezone)) throw new Error(`Unknown timezone ${timezone}`);
 }
