@@ -106,6 +106,8 @@ export function agentApi(neo: NeoAgent) {
     ),
   );
 
+  app.get("/debug", async (c) => c.json(await neo.debugDump()));
+
   app.get("/live", async (c) => {
     const { harness, mailbox } = live();
     const conversation = await neo.conversation();

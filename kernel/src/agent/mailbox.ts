@@ -212,6 +212,16 @@ export class Mailbox {
     return answered ? { text: preview(answered.text), fromUser: false } : null;
   }
 
+  async history() {
+    const messages = await this.db.all<MessageRow>(
+      `SELECT * FROM neo_mailbox ORDER BY created_at, id`,
+    );
+    const turns = await this.db.all<TurnRow>(
+      `SELECT * FROM neo_turns ORDER BY started_at, id`,
+    );
+    return { messages: messages.map(toMessage), turns: turns.map(toTurn) };
+  }
+
   async turnStates(ids: string[]) {
     const rows = await this.db.all<TurnRow>(
       `SELECT * FROM neo_turns WHERE id IN (SELECT value FROM json_each(?))`,

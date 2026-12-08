@@ -14,6 +14,7 @@ import {
   type QuestionAnswer,
 } from "@neo/client";
 import { AgentSelf } from "./agent/agents";
+import { debugDump } from "./agent/debug";
 import { stageUpload, sweepStaging } from "./agent/attachments";
 import { Feed } from "./agent/feed";
 import { type Live, startLive } from "./agent/live";
@@ -494,6 +495,10 @@ export class NeoAgent {
       ...(clientId ? { clientId } : {}),
       steer: true,
     });
+  }
+
+  debugDump() {
+    return debugDump(this);
   }
 
   upload(name: string, body: ReadableStream<Uint8Array>) {

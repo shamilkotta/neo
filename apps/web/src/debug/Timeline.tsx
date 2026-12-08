@@ -1,0 +1,468 @@
+import type { DebugDump, TimelineEvent } from "@neo/client";
+import { ChevronRight, CircleAlert, Search, Wrench, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { cn, dayLabel, hue } from "../lib/format";
+import {
+  describe,
+  type Described,
+  type Detail,
+  GROUPS,
+  type Group,
+  groupColor,
+  type Part,
+  turnOf,
+} from "./describe";
+
+interface Row {
+  key: string;
+  at: number;
+  event: TimelineEvent;
+  turnId: string | null;
+  item: Described;
+}
+
+const time = (at: number) =>
+  new Date(at).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }) + `.${String(at % 1000).padStart(3, "0")}`;
+
+function gap(ms: number) {
+  if (ms < 1) return "";
+  if (ms < 1000) return `+${ms}ms`;
+  if (ms < 60_000) return `+${(ms / 1000).toFixed(1)}s`;
+  if (ms < 3_600_000) return `+${Math.round(ms / 60_000)}m`;
+  return `+${(ms / 3_600_000).toFixed(1)}h`;
+}
+
+const turnColor = (id: string) => `oklch(0.72 0.12 ${hue(id)})`;
+const shortId = (id: string) => id.slice(-6);
+
+function rowsOf(dump: DebugDump) {
+  const rows: Row[] = [];
+  dump.events.forEach((event, i) =>
+    describe(event).forEach((item, j) =>
+      rows.push({
+        key: `${i}.${j}`,
+        at: event.at,
+        event,
+        turnId: turnOf(event),
+        item,
+      }),
+    ),
+  );
+  return rows;
+}
+
+export function Timeline({ dump }: { dump: DebugDump }) {
+  const rows = useMemo(() => rowsOf(dump), [dump]);
+  const [hidden, setHidden] = useState<Set<Group>>(new Set());
+  const [query, setQuery] = useState("");
+  const [errorsOnly, setErrorsOnly] = useState(false);
+  const [turn, setTurn] = useState<string | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+
+  const counts = useMemo(() => {
+    const byGroup = new Map<Group, number>();
+    for (const r of rows)
+      byGroup.set(r.item.group, (byGroup.get(r.item.group) ?? 0) + 1);
+    return byGroup;
+  }, [rows]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter(
+      (r) =>
+        !hidden.has(r.item.group) &&
+        (!errorsOnly || r.item.tone === "error") &&
+        (!turn || r.turnId === turn) &&
+        (!q ||
+          `${r.item.title} ${r.item.summary}`.toLowerCase().includes(q) ||
+          JSON.stringify(r.event).toLowerCase().includes(q)),
+    );
+  }, [rows, hidden, query, errorsOnly, turn]);
+
+  const toggle = (set: Set<string>, key: string) => {
+    const next = new Set(set);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-[1100px] px-4 pb-24 sm:px-6">
+      <Stats dump={dump} rows={rows} />
+      <div className="sticky top-0 z-10 -mx-4 border-b border-line bg-bg/90 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {GROUPS.filter((g) => counts.get(g.id)).map((g) => {
+            const off = hidden.has(g.id);
+            return (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() =>
+                  setHidden((h) => {
+                    const next = new Set(h);
+                    if (off) next.delete(g.id);
+                    else next.add(g.id);
+                    return next;
+                  })
+                }
+                className={cn(
+                  "flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors",
+                  off
+                    ? "border-line text-faint"
+                    : "border-line-strong bg-raised text-fg",
+                )}
+              >
+                <span
+                  className="size-2 rounded-full"
+                  style={{ background: off ? "var(--line-strong)" : g.color }}
+                />
+                {g.label}
+                <span className="tabular-nums text-faint">
+                  {counts.get(g.id)}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setErrorsOnly((e) => !e)}
+            className={cn(
+              "flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors",
+              errorsOnly
+                ? "border-danger/40 bg-danger/10 text-danger"
+                : "border-line text-muted hover:text-fg",
+            )}
+          >
+            <CircleAlert className="size-3.5" /> Errors
+          </button>
+          {turn && (
+            <button
+              type="button"
+              onClick={() => setTurn(null)}
+              className="flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-raised px-2.5 text-[12px]"
+            >
+              <span
+                className="size-2 rounded-full"
+                style={{ background: turnColor(turn) }}
+              />
+              Turn {shortId(turn)}
+              <X className="size-3.5 text-faint" />
+            </button>
+          )}
+          <div className="ml-auto flex h-8 w-full items-center gap-2 rounded-lg border border-line bg-raised px-2.5 focus-within:border-line-strong sm:w-64">
+            <Search className="size-3.5 shrink-0 text-faint" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search everything"
+              className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+            />
+          </div>
+        </div>
+        <div className="mt-2 flex items-center justify-between text-[12px] text-faint">
+          <span className="tabular-nums">
+            {visible.length} of {rows.length} events
+          </span>
+          <span className="flex gap-3">
+            <button
+              type="button"
+              className="hover:text-fg"
+              onClick={() => setOpen(new Set(visible.map((r) => r.key)))}
+            >
+              Expand all
+            </button>
+            <button
+              type="button"
+              className="hover:text-fg"
+              onClick={() => setOpen(new Set())}
+            >
+              Collapse all
+            </button>
+          </span>
+        </div>
+      </div>
+
+      <ol className="mt-2">
+        {visible.map((row, i) => {
+          const prev = visible[i - 1];
+          const newDay = !prev || dayLabel(prev.at) !== dayLabel(row.at);
+          return (
+            <li
+              key={row.key}
+              className="[content-visibility:auto] [contain-intrinsic-size:auto_44px]"
+            >
+              {newDay && (
+                <div className="mt-5 mb-1 pl-[104px] text-[11.5px] font-medium tracking-wide text-faint uppercase">
+                  {dayLabel(row.at)}
+                </div>
+              )}
+              <EventRow
+                row={row}
+                delta={prev ? gap(row.at - prev.at) : ""}
+                open={open.has(row.key)}
+                onToggle={() => setOpen((o) => toggle(o, row.key))}
+                onTurn={setTurn}
+              />
+            </li>
+          );
+        })}
+      </ol>
+      {visible.length === 0 && (
+        <p className="py-16 text-center text-[13px] text-muted">
+          Nothing matches.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Stats({ dump, rows }: { dump: DebugDump; rows: Row[] }) {
+  const turns = dump.events.filter((e) => e.kind === "turn_started").length;
+  const calls = rows.filter((r) => r.item.group === "tool").length;
+  const errors = rows.filter((r) => r.item.tone === "error").length;
+  let input = 0;
+  let output = 0;
+  let cost = 0;
+  for (const r of rows)
+    for (const d of r.item.details)
+      if (d.kind === "usage") {
+        input += d.usage.input;
+        output += d.usage.output;
+        cost += d.usage.cost?.total ?? 0;
+      }
+  const stat = (label: string, value: string, tone?: string) => (
+    <div className="min-w-0">
+      <div className="text-[11.5px] text-faint">{label}</div>
+      <div
+        className={cn("truncate text-[15px] font-medium tabular-nums", tone)}
+      >
+        {value}
+      </div>
+    </div>
+  );
+  const k = (n: number) =>
+    n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n);
+  return (
+    <div className="grid grid-cols-2 gap-x-6 gap-y-3 py-5 sm:grid-cols-3 lg:grid-cols-6">
+      {stat(
+        "Model",
+        dump.model ? `${dump.model.provider}/${dump.model.modelId}` : "none",
+      )}
+      {stat("Turns", String(turns))}
+      {stat("Tool runs", String(calls))}
+      {stat("Errors", String(errors), errors ? "text-danger" : undefined)}
+      {stat("Tokens in / out", `${k(input)} / ${k(output)}`)}
+      {stat("Cost", cost ? `$${cost.toFixed(4)}` : "–")}
+    </div>
+  );
+}
+
+function EventRow({
+  row,
+  delta,
+  open,
+  onToggle,
+  onTurn,
+}: {
+  row: Row;
+  delta: string;
+  open: boolean;
+  onToggle: () => void;
+  onTurn: (id: string) => void;
+}) {
+  const { item, turnId } = row;
+  const color = groupColor(item.group);
+  const dream = row.event.kind === "entry" && row.event.thread.kind === "dream";
+  return (
+    <div className="group relative grid grid-cols-[96px_16px_1fr] gap-x-2">
+      <div className="pt-[9px] text-right font-mono text-[11px] leading-tight text-faint tabular-nums">
+        {time(row.at)}
+        {delta && <div className="text-[10px] opacity-70">{delta}</div>}
+      </div>
+      <div className="relative flex justify-center">
+        <span className="absolute inset-y-0 w-px bg-line" />
+        <span
+          className="relative mt-[13px] size-2 rounded-full ring-4 ring-bg"
+          style={{ background: color }}
+        />
+      </div>
+      <div
+        className={cn(
+          "min-w-0 border-l-2 py-1 pl-3",
+          turnId ? "" : "border-transparent",
+        )}
+        style={turnId ? { borderColor: turnColor(turnId) } : undefined}
+      >
+        <div className="flex min-w-0 items-baseline rounded-md hover:bg-hover">
+          <button
+            type="button"
+            onClick={onToggle}
+            className="flex min-w-0 flex-1 items-baseline gap-2 px-1.5 py-1 text-left"
+          >
+            <ChevronRight
+              className={cn(
+                "size-3.5 shrink-0 translate-y-0.5 text-faint transition-transform",
+                open && "rotate-90",
+              )}
+            />
+            <span
+              className={cn(
+                "shrink-0 text-[13px] font-medium",
+                item.tone === "error" && "text-danger",
+                item.tone === "warn" && "text-warn",
+                item.tone === "muted" && "text-muted",
+              )}
+            >
+              {item.title}
+            </span>
+            {dream && (
+              <span className="shrink-0 rounded bg-sunken px-1 text-[10.5px] text-muted">
+                dream
+              </span>
+            )}
+            <span className="min-w-0 truncate text-[12.5px] text-muted">
+              {item.summary}
+            </span>
+          </button>
+          {turnId && (
+            <button
+              type="button"
+              onClick={() => onTurn(turnId)}
+              className="shrink-0 px-1.5 font-mono text-[10.5px] text-faint opacity-0 group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
+              title="Show only this turn"
+            >
+              {shortId(turnId)}
+            </button>
+          )}
+        </div>
+        {open && (
+          <div className="animate-in mt-1 mb-3 ml-6 space-y-2">
+            {item.details.map((d, i) => (
+              <DetailView key={i} detail={d} />
+            ))}
+            <Raw value={row.event} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Block({
+  label,
+  tone,
+  children,
+}: {
+  label?: string;
+  tone?: "error" | "muted" | undefined;
+  children: string;
+}) {
+  return (
+    <div>
+      {label && (
+        <div className="mb-1 text-[11px] font-medium text-faint">{label}</div>
+      )}
+      <pre
+        className={cn(
+          "max-h-[480px] overflow-auto rounded-lg border px-3 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-words",
+          tone === "error"
+            ? "border-danger/25 bg-danger/5 text-danger"
+            : "border-line bg-sunken text-fg",
+        )}
+      >
+        {children}
+      </pre>
+    </div>
+  );
+}
+
+function PartView({ part }: { part: Part }) {
+  if ("text" in part && typeof part.text === "string")
+    return <Block>{part.text}</Block>;
+  if ("thinking" in part && typeof part.thinking === "string")
+    return (
+      <Block label="Thinking" tone="muted">
+        {part.thinking}
+      </Block>
+    );
+  if ("name" in part && typeof part.name === "string" && "arguments" in part)
+    return (
+      <div>
+        <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-faint">
+          <Wrench className="size-3" /> {part.name}
+        </div>
+        <Block>{JSON.stringify(part.arguments, null, 2)}</Block>
+      </div>
+    );
+  return <Block label={part.type}>{JSON.stringify(part, null, 2)}</Block>;
+}
+
+function DetailView({ detail }: { detail: Detail }) {
+  switch (detail.kind) {
+    case "text":
+      return detail.text ? (
+        <Block
+          {...(detail.label ? { label: detail.label } : {})}
+          tone={detail.tone}
+        >
+          {detail.text}
+        </Block>
+      ) : null;
+    case "parts":
+      return (
+        <>
+          {detail.parts.map((p, i) => (
+            <PartView key={i} part={p} />
+          ))}
+        </>
+      );
+    case "usage": {
+      const u = detail.usage;
+      const bits = [
+        detail.model,
+        `${u.input} in`,
+        `${u.output} out`,
+        u.cacheRead ? `${u.cacheRead} cache read` : undefined,
+        u.cacheWrite ? `${u.cacheWrite} cache write` : undefined,
+        u.cost?.total ? `$${u.cost.total.toFixed(5)}` : undefined,
+        detail.durationMs !== undefined
+          ? `${(detail.durationMs / 1000).toFixed(2)}s`
+          : undefined,
+      ].filter(Boolean);
+      return (
+        <div className="font-mono text-[11px] text-faint">
+          {bits.join(" · ")}
+        </div>
+      );
+    }
+    default: {
+      const exhaustive: never = detail;
+      return exhaustive;
+    }
+  }
+}
+
+function Raw({ value }: { value: unknown }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setShown((s) => !s)}
+        className="text-[11px] text-faint hover:text-fg"
+      >
+        {shown ? "Hide raw" : "Raw JSON"}
+      </button>
+      {shown && (
+        <div className="mt-1">
+          <Block>{JSON.stringify(value, null, 2)}</Block>
+        </div>
+      )}
+    </div>
+  );
+}

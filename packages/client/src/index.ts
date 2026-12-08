@@ -11,3 +11,4 @@ export {
   tokenProtocol,
   tokenFromProtocols,
 } from "./client";
+export * from "./debug";

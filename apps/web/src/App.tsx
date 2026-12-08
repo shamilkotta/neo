@@ -3,12 +3,19 @@ import { ArrowRight, KeyRound } from "lucide-react";
 import { useMemo, useState } from "react";
 import { cn, errorText } from "./lib/format";
 import { apiUrl, forgetToken, loadToken, saveToken } from "./lib/session";
+import { DebugApp } from "./debug/DebugApp";
 import { Workspace } from "./shell/Workspace";
 import { Spinner } from "./ui/Avatar";
 import { ConfirmHost } from "./ui/confirm";
 import { Toaster } from "./ui/Toaster";
 
+const isDebug = /^\/debug\/?$/.test(location.pathname);
+
 export function App() {
+  return isDebug ? <DebugApp /> : <Main />;
+}
+
+function Main() {
   const url = useMemo(() => apiUrl(), []);
   const [token, setToken] = useState(() => loadToken(url));
   return (

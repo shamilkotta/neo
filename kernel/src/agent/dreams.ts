@@ -82,6 +82,16 @@ export class Dreams {
     return row ? toDream(row) : undefined;
   }
 
+  async history() {
+    const rows = await this.db.all<Row>(
+      `SELECT * FROM neo_dreams ORDER BY started_at, id`,
+    );
+    return rows.map((row) => ({
+      dream: toDream(row),
+      conversationId: row.conversation_id,
+    }));
+  }
+
   async byConversation(conversationId: number) {
     const row = await this.db.get<{ id: string }>(
       `SELECT id FROM neo_dreams WHERE conversation_id = ? AND status = 'running'`,
