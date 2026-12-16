@@ -105,8 +105,7 @@ export const TimelineEvent = Type.Union([
 ]);
 export type TimelineEvent = Static<typeof TimelineEvent>;
 
-export const DebugDump = Type.Object({
-  version: Type.Literal(1),
+export const DebugOverview = Type.Object({
   generatedAt: Type.Number(),
   agent: AgentView,
   model: Nullable(ModelRef),
@@ -120,6 +119,22 @@ export const DebugDump = Type.Object({
     schedules: Type.Array(Schedule),
     memories: Type.Array(Memory),
   }),
-  events: Type.Array(TimelineEvent),
 });
-export type DebugDump = Static<typeof DebugDump>;
+export type DebugOverview = Static<typeof DebugOverview>;
+
+export const DebugCursor = Type.Object({
+  at: Type.Number(),
+  rank: Type.Integer(),
+  key: Type.String(),
+  threads: Type.Record(
+    Type.String(),
+    Type.Object({ id: Type.Integer(), at: Type.Number() }),
+  ),
+});
+export type DebugCursor = Static<typeof DebugCursor>;
+
+export const DebugEvents = Type.Object({
+  events: Type.Array(TimelineEvent),
+  next: Nullable(DebugCursor),
+});
+export type DebugEvents = Static<typeof DebugEvents>;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { agentId, NeoClient } from "@neo/client";
+import { agentId, NeoClient, type TimelineEvent } from "@neo/client";
 import { idle, type Instance, instance, OneSchedule, Queued } from "./harness";
 
 let neo: Instance;
@@ -13,7 +13,7 @@ afterEach(async () => {
 const script = (steps: unknown[]) =>
   neo.act("POST", "/test/script", { steps, append: false });
 
-test("a developer sees the agent's whole timeline, every source in order", async () => {
+test("a developer sees the agent's whole timeline, every source in order, page by page", async () => {
   await script([{ step: 1 }, { text: "hello back" }]);
   await neo.call("POST", "/messages", Queued, { text: "hi" });
   await idle(neo);
@@ -27,9 +27,16 @@ test("a developer sees the agent's whole timeline, every source in order", async
   await neo.act("POST", "/test/wake");
   await idle(neo);
 
-  const client = neo.client();
-  const dump = await client.agent(agentId("neo")).debugDump();
-  const story = dump.events.flatMap((e) => {
+  const agent = neo.client().agent(agentId("neo"));
+  const newestFirst: TimelineEvent[] = [];
+  let page = await agent.debugEvents({ limit: 3 });
+  newestFirst.push(...page.events);
+  while (page.next) {
+    page = await agent.debugEvents({ before: page.next, limit: 3 });
+    newestFirst.push(...page.events);
+  }
+  const events = newestFirst.toReversed();
+  const story = events.flatMap((e) => {
     switch (e.kind) {
       case "message":
         return [`message:${e.message.source}`];
@@ -52,9 +59,14 @@ test("a developer sees the agent's whole timeline, every source in order", async
   expect(story.slice(fired)).toEqual(
     expect.arrayContaining(["message:schedule", "turn_started", "turn_ended"]),
   );
-  const ats = dump.events.map((e) => e.at);
+  const ats = events.map((e) => e.at);
   expect(ats).toEqual(ats.toSorted((a, b) => a - b));
-  const tools = dump.events.filter(
+  expect(new Set(events.map((e) => JSON.stringify(e))).size).toBe(
+    events.length,
+  );
+  const overview = await agent.debugOverview();
+  expect(overview.tools.length).toBeGreaterThan(0);
+  const tools = events.filter(
     (e) =>
       e.kind === "entry" &&
       JSON.stringify(e.messages).includes('"role":"toolResult"'),
@@ -66,7 +78,7 @@ test("a developer sees the agent's whole timeline, every source in order", async
     token: "wrong",
     fetch: neo.fetch,
   });
-  await expect(stranger.agent(agentId("neo")).debugDump()).rejects.toThrow(
+  await expect(stranger.agent(agentId("neo")).debugEvents()).rejects.toThrow(
     /Unauthorized/,
   );
 });

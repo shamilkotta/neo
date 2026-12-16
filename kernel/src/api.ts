@@ -2,6 +2,8 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { watchEvents } from "@earendil-works/pi-durable";
 import {
   AttachmentInput,
+  DebugCursor,
+  parseJson,
   QuestionAnswer,
   RecordId,
   ScheduleInput,
@@ -9,6 +11,7 @@ import {
 import { Hono } from "hono";
 import { Type } from "typebox";
 import { ATTACHMENTS_ROOT, USER_ROOT } from "./agent/attachments";
+import { debugEvents, debugOverview } from "./agent/debug";
 import { readTranscript } from "./agent/transcript";
 import { api, HttpError, jsonBody, pathParams, queryParams } from "./http";
 import type { NeoAgent } from "./neo";
@@ -29,6 +32,11 @@ const TranscriptQuery = Type.Object({
   from: Type.Optional(Position),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })),
 });
+const DebugEventsQuery = Type.Object({
+  before: Type.Optional(Type.String()),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })),
+});
+const DEBUG_PAGE = 200;
 const UploadQuery = Type.Object({
   name: Type.String({ minLength: 1, maxLength: 255 }),
 });
@@ -106,7 +114,17 @@ export function agentApi(neo: NeoAgent) {
     ),
   );
 
-  app.get("/debug", async (c) => c.json(await neo.debugDump()));
+  app.get("/debug", async (c) => c.json(await debugOverview(neo)));
+
+  app.get("/debug/events", queryParams(DebugEventsQuery), async (c) => {
+    const { before, limit } = c.req.valid("query");
+    return c.json(
+      await debugEvents(neo, {
+        before: before === undefined ? undefined : cursorOf(before),
+        limit: limit ?? DEBUG_PAGE,
+      }),
+    );
+  });
 
   app.get("/live", async (c) => {
     const { harness, mailbox } = live();
@@ -349,4 +367,12 @@ async function fileResponse(vfs: Vfs, stat: VfsStat) {
       "content-length": String(stat.size),
     },
   });
+}
+
+function cursorOf(text: string) {
+  try {
+    return parseJson(DebugCursor, text);
+  } catch {
+    throw new HttpError(400, "before is not a debug cursor");
+  }
 }

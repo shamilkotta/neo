@@ -28,7 +28,7 @@ import {
   type NewAgent,
   type ProfileChange,
 } from "./types";
-import { DebugDump } from "./debug";
+import { type DebugCursor, DebugEvents, DebugOverview } from "./debug";
 
 export const SOCKET_PROTOCOL = "neo";
 export const TIMEZONE_HEADER = "x-neo-timezone";
@@ -350,7 +350,16 @@ export class AgentClient extends Http {
   transcript = (
     options: { before?: number; from?: number; limit?: number } = {},
   ) => this.call("GET", `/transcript${query(options)}`, TranscriptPage);
-  debugDump = () => this.call("GET", "/debug", DebugDump);
+  debugOverview = () => this.call("GET", "/debug", DebugOverview);
+  debugEvents = (options: { before?: DebugCursor; limit?: number } = {}) =>
+    this.call(
+      "GET",
+      `/debug/events${query({
+        before: options.before && JSON.stringify(options.before),
+        limit: options.limit,
+      })}`,
+      DebugEvents,
+    );
   turn = (id: string) =>
     this.call(
       "GET",

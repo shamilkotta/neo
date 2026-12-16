@@ -1,7 +1,8 @@
-import type { DebugDump, TimelineEvent } from "@neo/client";
+import type { DebugOverview, TimelineEvent } from "@neo/client";
 import { ChevronRight, CircleAlert, Search, Wrench, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn, dayLabel, hue } from "../lib/format";
+import { Spinner } from "../ui/Avatar";
 import {
   describe,
   type Described,
@@ -40,9 +41,9 @@ function gap(ms: number) {
 const turnColor = (id: string) => `oklch(0.72 0.12 ${hue(id)})`;
 const shortId = (id: string) => id.slice(-6);
 
-function rowsOf(dump: DebugDump) {
+function rowsOf(events: TimelineEvent[]) {
   const rows: Row[] = [];
-  dump.events.forEach((event, i) =>
+  events.forEach((event, i) =>
     describe(event).forEach((item, j) =>
       rows.push({
         key: `${i}.${j}`,
@@ -53,11 +54,23 @@ function rowsOf(dump: DebugDump) {
       }),
     ),
   );
-  return rows.reverse();
+  return rows;
 }
 
-export function Timeline({ dump }: { dump: DebugDump }) {
-  const rows = useMemo(() => rowsOf(dump), [dump]);
+export function Timeline({
+  overview,
+  events,
+  more,
+  moreError,
+  onMore,
+}: {
+  overview: DebugOverview;
+  events: TimelineEvent[];
+  more: boolean;
+  moreError: string | null;
+  onMore: () => Promise<void>;
+}) {
+  const rows = useMemo(() => rowsOf(events), [events]);
   const [hidden, setHidden] = useState<Set<Group>>(new Set());
   const [query, setQuery] = useState("");
   const [errorsOnly, setErrorsOnly] = useState(false);
@@ -93,7 +106,7 @@ export function Timeline({ dump }: { dump: DebugDump }) {
 
   return (
     <div className="mx-auto w-full max-w-[1100px] px-4 pb-24 sm:px-6">
-      <Stats dump={dump} rows={rows} />
+      <Stats overview={overview} events={events} rows={rows} />
       <div className="sticky top-0 z-10 -mx-4 border-b border-line bg-bg/90 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
         <div className="flex flex-wrap items-center gap-1.5">
           {GROUPS.filter((g) => counts.get(g.id)).map((g) => {
@@ -166,7 +179,8 @@ export function Timeline({ dump }: { dump: DebugDump }) {
         </div>
         <div className="mt-2 flex items-center justify-between text-[12px] text-faint">
           <span className="tabular-nums">
-            {visible.length} of {rows.length} events
+            {visible.length} of {rows.length}
+            {more ? " loaded" : ""} events
           </span>
           <span className="flex gap-3">
             <button
@@ -213,17 +227,75 @@ export function Timeline({ dump }: { dump: DebugDump }) {
           );
         })}
       </ol>
-      {visible.length === 0 && (
-        <p className="py-16 text-center text-[13px] text-muted">
-          Nothing matches.
-        </p>
+      {more ? (
+        <More key={events.length} error={moreError} onMore={onMore} />
+      ) : (
+        visible.length === 0 && (
+          <p className="py-16 text-center text-[13px] text-muted">
+            Nothing matches.
+          </p>
+        )
       )}
     </div>
   );
 }
 
-function Stats({ dump, rows }: { dump: DebugDump; rows: Row[] }) {
-  const turns = dump.events.filter((e) => e.kind === "turn_started").length;
+function More({
+  error,
+  onMore,
+}: {
+  error: string | null;
+  onMore: () => Promise<void>;
+}) {
+  const sentinel = useRef<HTMLDivElement>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || error) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        observer.disconnect();
+        setLoading(true);
+        void onMore().finally(() => setLoading(false));
+      },
+      { rootMargin: "0px 0px 800px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [error, onMore]);
+
+  return (
+    <div ref={sentinel} className="flex justify-center py-8 text-muted">
+      {error ? (
+        <button
+          type="button"
+          onClick={() => {
+            setLoading(true);
+            void onMore().finally(() => setLoading(false));
+          }}
+          className="text-[13px] text-danger hover:underline"
+        >
+          {loading ? <Spinner /> : `${error}. Retry`}
+        </button>
+      ) : (
+        <Spinner />
+      )}
+    </div>
+  );
+}
+
+function Stats({
+  overview,
+  events,
+  rows,
+}: {
+  overview: DebugOverview;
+  events: TimelineEvent[];
+  rows: Row[];
+}) {
+  const turns = events.filter((e) => e.kind === "turn_started").length;
   const calls = rows.filter((r) => r.item.group === "tool").length;
   const errors = rows.filter((r) => r.item.tone === "error").length;
   let input = 0;
@@ -252,7 +324,9 @@ function Stats({ dump, rows }: { dump: DebugDump; rows: Row[] }) {
     <div className="grid grid-cols-2 gap-x-6 gap-y-3 py-5 sm:grid-cols-3 lg:grid-cols-6">
       {stat(
         "Model",
-        dump.model ? `${dump.model.provider}/${dump.model.modelId}` : "none",
+        overview.model
+          ? `${overview.model.provider}/${overview.model.modelId}`
+          : "none",
       )}
       {stat("Turns", String(turns))}
       {stat("Tool runs", String(calls))}

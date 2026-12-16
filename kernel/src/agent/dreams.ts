@@ -39,7 +39,7 @@ type Dream =
 const REVIEW_BATCH = 40;
 const context = BACKGROUND_CONTEXT;
 
-interface Row {
+export interface DreamRow {
   id: string;
   status: Dream["status"];
   conversation_id: number;
@@ -76,20 +76,10 @@ export class Dreams {
   ) {}
 
   async running() {
-    const row = await this.db.get<Row>(
+    const row = await this.db.get<DreamRow>(
       `SELECT * FROM neo_dreams WHERE status = 'running'`,
     );
     return row ? toDream(row) : undefined;
-  }
-
-  async history() {
-    const rows = await this.db.all<Row>(
-      `SELECT * FROM neo_dreams ORDER BY started_at, id`,
-    );
-    return rows.map((row) => ({
-      dream: toDream(row),
-      conversationId: row.conversation_id,
-    }));
   }
 
   async byConversation(conversationId: number) {
@@ -157,7 +147,7 @@ export class Dreams {
   }
 
   async recover() {
-    const rows = await this.db.all<Row>(
+    const rows = await this.db.all<DreamRow>(
       `SELECT * FROM neo_dreams WHERE status = 'running'`,
     );
     for (const row of rows) {
@@ -172,7 +162,7 @@ export class Dreams {
   }
 
   private async get(id: string) {
-    const row = await this.db.get<Row>(
+    const row = await this.db.get<DreamRow>(
       `SELECT * FROM neo_dreams WHERE id = ?`,
       id,
     );
@@ -199,7 +189,7 @@ export class Dreams {
   }
 
   private async settle(id: string, record: SubmissionRecord | undefined) {
-    const row = await this.db.get<Row>(
+    const row = await this.db.get<DreamRow>(
       `SELECT * FROM neo_dreams WHERE id = ? AND status = 'running'`,
       id,
     );
@@ -312,7 +302,7 @@ function line(m: Memory) {
   });
 }
 
-function toDream(row: Row): Dream {
+export function toDream(row: DreamRow): Dream {
   const fields = {
     id: row.id,
     fromMessageId: row.from_message_id,

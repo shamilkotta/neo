@@ -32,10 +32,7 @@ import {
   parse,
   MessageOrigin,
 } from "@neo/client";
-export type {
-  MailboxMessage,
-  Turn,
-} from "@neo/client";
+export type { MailboxMessage, Turn } from "@neo/client";
 
 export const InputEntryData = Type.Object({
   turnId: Type.String(),
@@ -81,7 +78,7 @@ const TurnInput = Type.Object({
 });
 type TurnInput = Static<typeof TurnInput>;
 
-interface MessageRow {
+export interface MessageRow {
   id: string;
   source: MessageSource;
   text: string;
@@ -100,7 +97,7 @@ interface MessageRow {
   settled_at: number | null;
 }
 
-interface TurnRow {
+export interface TurnRow {
   id: string;
   status: TurnStatus;
   input: string;
@@ -210,16 +207,6 @@ export class Mailbox {
     if (said && (!answered || said.at > answered.at))
       return { text: preview(said.text), fromUser: true };
     return answered ? { text: preview(answered.text), fromUser: false } : null;
-  }
-
-  async history() {
-    const messages = await this.db.all<MessageRow>(
-      `SELECT * FROM neo_mailbox ORDER BY created_at, id`,
-    );
-    const turns = await this.db.all<TurnRow>(
-      `SELECT * FROM neo_turns ORDER BY started_at, id`,
-    );
-    return { messages: messages.map(toMessage), turns: turns.map(toTurn) };
   }
 
   async turnStates(ids: string[]) {
@@ -748,7 +735,7 @@ function originOf(row: MessageRow) {
   });
 }
 
-function toMessage(row: MessageRow) {
+export function toMessage(row: MessageRow) {
   return {
     ...originOf(row),
     id: row.id,
@@ -766,7 +753,7 @@ function toMessage(row: MessageRow) {
   };
 }
 
-function toTurn(row: TurnRow) {
+export function toTurn(row: TurnRow) {
   return {
     id: row.id,
     status: row.status,

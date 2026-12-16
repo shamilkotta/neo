@@ -1,6 +1,12 @@
-import { type AgentSummary, type DebugDump, NeoClient } from "@neo/client";
+import {
+  type AgentSummary,
+  type DebugCursor,
+  type DebugOverview,
+  NeoClient,
+  type TimelineEvent,
+} from "@neo/client";
 import { RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Logo } from "../App";
 import { errorText } from "../lib/format";
 import { apiUrl, loadToken } from "../lib/session";
@@ -10,7 +16,13 @@ import { Timeline } from "./Timeline";
 
 type Loaded =
   | { state: "loading" }
-  | { state: "ready"; dump: DebugDump }
+  | {
+      state: "ready";
+      overview: DebugOverview;
+      events: TimelineEvent[];
+      next: DebugCursor | null;
+      moreError: string | null;
+    }
   | { state: "failed"; error: string };
 
 function savedClient() {
@@ -29,9 +41,13 @@ export function DebugApp() {
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [agentId, setAgentId] = useState("");
 
+  const selected = agents.find((a) => a.id === agentId);
+  const request = useRef(0);
+
   const loadAgent = useCallback(
     (agent: AgentSummary) => {
       if (!client) return;
+      const id = ++request.current;
       setAgentId(agent.id);
       setLoaded({ state: "loading" });
       history.replaceState(
@@ -39,16 +55,47 @@ export function DebugApp() {
         "",
         `/debug?agent=${encodeURIComponent(agent.name)}`,
       );
-      client
-        .agent(agent.id)
-        .debugDump()
-        .then(
-          (dump) => setLoaded({ state: "ready", dump }),
-          (e) => setLoaded({ state: "failed", error: errorText(e) }),
-        );
+      const api = client.agent(agent.id);
+      Promise.all([api.debugOverview(), api.debugEvents()]).then(
+        ([overview, page]) => {
+          if (id !== request.current) return;
+          setLoaded({
+            state: "ready",
+            overview,
+            events: page.events,
+            next: page.next,
+            moreError: null,
+          });
+        },
+        (e) => {
+          if (id === request.current)
+            setLoaded({ state: "failed", error: errorText(e) });
+        },
+      );
     },
     [client],
   );
+
+  const loadMore = useCallback(async () => {
+    if (!client || !selected || loaded.state !== "ready" || !loaded.next)
+      return;
+    const id = request.current;
+    try {
+      const page = await client
+        .agent(selected.id)
+        .debugEvents({ before: loaded.next });
+      if (id !== request.current) return;
+      setLoaded({
+        ...loaded,
+        events: [...loaded.events, ...page.events],
+        next: page.next,
+        moreError: null,
+      });
+    } catch (e) {
+      if (id === request.current)
+        setLoaded({ ...loaded, moreError: errorText(e) });
+    }
+  }, [client, selected, loaded]);
 
   useEffect(() => {
     if (!client) return;
@@ -67,8 +114,6 @@ export function DebugApp() {
     );
   }, [client, loadAgent]);
 
-  const selected = agents.find((a) => a.id === agentId);
-
   return (
     <div className="h-full overflow-y-auto bg-bg">
       <header className="border-b border-line">
@@ -79,7 +124,7 @@ export function DebugApp() {
           </div>
           {loaded.state === "ready" && (
             <div className="min-w-0 text-[12.5px] text-muted">
-              {new Date(loaded.dump.generatedAt).toLocaleString()}
+              {new Date(loaded.overview.generatedAt).toLocaleString()}
             </div>
           )}
           {agents.length > 0 && (
@@ -107,15 +152,29 @@ export function DebugApp() {
           )}
         </div>
       </header>
-      <Body loaded={loaded} />
+      <Body loaded={loaded} onMore={loadMore} />
     </div>
   );
 }
 
-function Body({ loaded }: { loaded: Loaded }) {
+function Body({
+  loaded,
+  onMore,
+}: {
+  loaded: Loaded;
+  onMore: () => Promise<void>;
+}) {
   switch (loaded.state) {
     case "ready":
-      return <Timeline dump={loaded.dump} />;
+      return (
+        <Timeline
+          overview={loaded.overview}
+          events={loaded.events}
+          more={loaded.next !== null}
+          moreError={loaded.moreError}
+          onMore={onMore}
+        />
+      );
     case "loading":
       return (
         <div className="flex justify-center py-24 text-muted">

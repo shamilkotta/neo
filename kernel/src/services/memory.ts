@@ -20,7 +20,7 @@ const OWNER_LIMITS: Record<Exclude<MemoryOwnerKind, "agent">, number> = {
 };
 const LIST_PAGE = 20;
 
-interface MemoryRow {
+export interface MemoryRow {
   id: string;
   owner_kind: MemoryOwnerKind;
   kind: MemoryKind;
@@ -576,7 +576,7 @@ async function countMemories(db: SqliteExecutor, ownerKind: MemoryOwnerKind) {
   );
 }
 
-function toMemory(row: MemoryRow): Memory {
+export function toMemory(row: MemoryRow): Memory {
   return {
     id: row.id,
     ownerKind: row.owner_kind,
