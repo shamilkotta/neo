@@ -53,7 +53,7 @@ function rowsOf(dump: DebugDump) {
       }),
     ),
   );
-  return rows;
+  return rows.reverse();
 }
 
 export function Timeline({ dump }: { dump: DebugDump }) {
@@ -189,8 +189,9 @@ export function Timeline({ dump }: { dump: DebugDump }) {
 
       <ol className="mt-2">
         {visible.map((row, i) => {
-          const prev = visible[i - 1];
-          const newDay = !prev || dayLabel(prev.at) !== dayLabel(row.at);
+          const newer = visible[i - 1];
+          const older = visible[i + 1];
+          const newDay = !newer || dayLabel(newer.at) !== dayLabel(row.at);
           return (
             <li
               key={row.key}
@@ -203,7 +204,7 @@ export function Timeline({ dump }: { dump: DebugDump }) {
               )}
               <EventRow
                 row={row}
-                delta={prev ? gap(row.at - prev.at) : ""}
+                delta={older ? gap(row.at - older.at) : ""}
                 open={open.has(row.key)}
                 onToggle={() => setOpen((o) => toggle(o, row.key))}
                 onTurn={setTurn}
