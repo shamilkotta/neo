@@ -130,8 +130,7 @@ export async function startLive(agent: AgentRuntime) {
         await history.sync(await agent.conversation()).catch(() => {});
         await agent.arm();
       },
-      cancelled: (messageId) =>
-        messaging.cancelled(messageId).catch(() => {}),
+      cancelled: (messageId) => messaging.cancelled(messageId).catch(() => {}),
       paused: async () => (await self.get()).paused,
       timezone: () => agent.timezone(),
       place: (files) => placeUploads(vfs, files),
@@ -272,6 +271,7 @@ export async function startLive(agent: AgentRuntime) {
   return {
     harness,
     vfs,
+    computer: withShared,
     self,
     memories,
     dreams,

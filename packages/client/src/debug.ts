@@ -138,3 +138,19 @@ export const DebugEvents = Type.Object({
   next: Nullable(DebugCursor),
 });
 export type DebugEvents = Static<typeof DebugEvents>;
+
+export const DebugFile = Type.Object({
+  path: Type.String(),
+  name: Type.String(),
+  kind: Type.Union([Type.Literal("file"), Type.Literal("directory")]),
+  size: Type.Number(),
+  mtimeMs: Type.Number(),
+});
+export type DebugFile = Static<typeof DebugFile>;
+
+export const DebugDirectory = Type.Object({
+  path: Type.String(),
+  entries: Type.Array(DebugFile),
+  next: Nullable(Type.String()),
+});
+export type DebugDirectory = Static<typeof DebugDirectory>;

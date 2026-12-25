@@ -28,7 +28,12 @@ import {
   type NewAgent,
   type ProfileChange,
 } from "./types";
-import { type DebugCursor, DebugEvents, DebugOverview } from "./debug";
+import {
+  type DebugCursor,
+  DebugDirectory,
+  DebugEvents,
+  DebugOverview,
+} from "./debug";
 
 export const SOCKET_PROTOCOL = "neo";
 export const TIMEZONE_HEADER = "x-neo-timezone";
@@ -360,6 +365,10 @@ export class AgentClient extends Http {
       })}`,
       DebugEvents,
     );
+  debugFiles = (path: string, after?: string) =>
+    this.call("GET", `/debug/files${query({ path, after })}`, DebugDirectory);
+  debugFile = async (path: string) =>
+    (await this.raw(`/debug/file${query({ path })}`, { method: "GET" })).blob();
   turn = (id: string) =>
     this.call(
       "GET",

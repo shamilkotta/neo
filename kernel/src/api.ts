@@ -37,6 +37,11 @@ const DebugEventsQuery = Type.Object({
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })),
 });
 const DEBUG_PAGE = 200;
+const DebugFilesQuery = Type.Object({
+  path: Type.String({ minLength: 1 }),
+  after: Type.Optional(Type.String()),
+});
+const DIRECTORY_PAGE = 500;
 const UploadQuery = Type.Object({
   name: Type.String({ minLength: 1, maxLength: 255 }),
 });
@@ -196,6 +201,32 @@ export function agentApi(neo: NeoAgent) {
     const id = c.req.valid("param").id;
     await live().mailbox.steer(id);
     return c.json({ steered: id });
+  });
+
+  app.get("/debug/files", queryParams(DebugFilesQuery), async (c) => {
+    const { computer } = live();
+    const { path, after } = c.req.valid("query");
+    const stat = await computer.stat(joinPath("/", path));
+    if (stat.kind !== "directory")
+      throw new HttpError(400, `${stat.path} is not a folder`);
+    const found = await computer.readdir(stat.path, {
+      ...(after ? { after } : {}),
+      limit: DIRECTORY_PAGE + 1,
+    });
+    const entries = found.slice(0, DIRECTORY_PAGE);
+    return c.json({
+      path: stat.path,
+      entries,
+      next:
+        found.length > DIRECTORY_PAGE ? (entries.at(-1)?.path ?? null) : null,
+    });
+  });
+  app.get("/debug/file", queryParams(FileQuery), async (c) => {
+    const { computer } = live();
+    const stat = await computer.stat(joinPath("/", c.req.valid("query").path));
+    if (stat.kind !== "file")
+      throw new HttpError(400, `${stat.path} is not a file`);
+    return fileResponse(computer, stat);
   });
 
   app.get("/schedules", async (c) =>

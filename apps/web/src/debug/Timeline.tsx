@@ -104,80 +104,98 @@ export function Timeline({
     return next;
   };
 
+  const filter = (
+    key: string,
+    on: boolean,
+    onClick: () => void,
+    dot: string,
+    label: string,
+    count?: number,
+  ) => (
+    <button
+      key={key}
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12.5px] transition-colors hover:bg-hover",
+        on ? "text-fg" : "text-faint",
+      )}
+    >
+      <span
+        className="size-2 shrink-0 rounded-full"
+        style={{ background: on ? dot : "var(--line-strong)" }}
+      />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {count !== undefined && (
+        <span className="tabular-nums text-faint">{count}</span>
+      )}
+    </button>
+  );
+
   return (
-    <div className="mx-auto w-full max-w-[1100px] px-4 pb-24 sm:px-6">
-      <Stats overview={overview} events={events} rows={rows} />
-      <div className="sticky top-0 z-10 -mx-4 border-b border-line bg-bg/90 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {GROUPS.filter((g) => counts.get(g.id)).map((g) => {
-            const off = hidden.has(g.id);
-            return (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() =>
-                  setHidden((h) => {
-                    const next = new Set(h);
-                    if (off) next.delete(g.id);
-                    else next.add(g.id);
-                    return next;
-                  })
-                }
-                className={cn(
-                  "flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors",
-                  off
-                    ? "border-line text-faint"
-                    : "border-line-strong bg-raised text-fg",
-                )}
-              >
-                <span
-                  className="size-2 rounded-full"
-                  style={{ background: off ? "var(--line-strong)" : g.color }}
-                />
-                {g.label}
-                <span className="tabular-nums text-faint">
-                  {counts.get(g.id)}
-                </span>
-              </button>
-            );
-          })}
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+      <aside className="shrink-0 border-b border-line px-4 py-4 md:w-[300px] md:overflow-y-auto md:border-r md:border-b-0 md:px-3">
+        <Stats overview={overview} events={events} rows={rows} />
+        <div className="mt-5 flex h-8 items-center gap-2 rounded-lg border border-line bg-raised px-2.5 focus-within:border-line-strong">
+          <Search className="size-3.5 shrink-0 text-faint" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search everything"
+            className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+          />
+        </div>
+        <div className="mt-4 mb-1 px-2 text-[11.5px] text-faint">Show</div>
+        <div className="grid grid-cols-2 gap-x-1 md:grid-cols-1">
+          {GROUPS.filter((g) => counts.get(g.id)).map((g) =>
+            filter(
+              g.id,
+              !hidden.has(g.id),
+              () =>
+                setHidden((h) => {
+                  const next = new Set(h);
+                  if (next.has(g.id)) next.delete(g.id);
+                  else next.add(g.id);
+                  return next;
+                }),
+              g.color,
+              g.label,
+              counts.get(g.id),
+            ),
+          )}
+        </div>
+        <div className="mt-3 border-t border-line pt-3">
           <button
             type="button"
             onClick={() => setErrorsOnly((e) => !e)}
             className={cn(
-              "flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors",
+              "flex h-7 w-full items-center gap-2 rounded-md px-2 text-[12.5px] transition-colors",
               errorsOnly
-                ? "border-danger/40 bg-danger/10 text-danger"
-                : "border-line text-muted hover:text-fg",
+                ? "bg-danger/10 text-danger"
+                : "text-muted hover:bg-hover hover:text-fg",
             )}
           >
-            <CircleAlert className="size-3.5" /> Errors
+            <CircleAlert className="size-3.5" /> Errors only
           </button>
           {turn && (
             <button
               type="button"
               onClick={() => setTurn(null)}
-              className="flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-raised px-2.5 text-[12px]"
+              className="mt-1 flex h-7 w-full items-center gap-2 rounded-md bg-raised px-2 text-[12.5px] hover:bg-hover"
             >
               <span
                 className="size-2 rounded-full"
                 style={{ background: turnColor(turn) }}
               />
-              Turn {shortId(turn)}
+              <span className="flex-1 text-left">Turn {shortId(turn)}</span>
               <X className="size-3.5 text-faint" />
             </button>
           )}
-          <div className="ml-auto flex h-8 w-full items-center gap-2 rounded-lg border border-line bg-raised px-2.5 focus-within:border-line-strong sm:w-64">
-            <Search className="size-3.5 shrink-0 text-faint" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search everything"
-              className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
-            />
-          </div>
         </div>
-        <div className="mt-2 flex items-center justify-between text-[12px] text-faint">
+      </aside>
+
+      <main className="min-w-0 flex-1 pb-24 md:overflow-y-auto">
+        <div className="sticky top-0 z-10 flex h-10 items-center justify-between border-b border-line bg-bg/90 px-4 text-[12px] text-faint backdrop-blur md:pr-6">
           <span className="tabular-nums">
             {visible.length} of {rows.length}
             {more ? " loaded" : ""} events
@@ -199,43 +217,44 @@ export function Timeline({
             </button>
           </span>
         </div>
-      </div>
-
-      <ol className="mt-2">
-        {visible.map((row, i) => {
-          const newer = visible[i - 1];
-          const older = visible[i + 1];
-          const newDay = !newer || dayLabel(newer.at) !== dayLabel(row.at);
-          return (
-            <li
-              key={row.key}
-              className="[content-visibility:auto] [contain-intrinsic-size:auto_44px]"
-            >
-              {newDay && (
-                <div className="mt-5 mb-1 pl-[104px] text-[11.5px] font-medium tracking-wide text-faint uppercase">
-                  {dayLabel(row.at)}
-                </div>
-              )}
-              <EventRow
-                row={row}
-                delta={older ? gap(row.at - older.at) : ""}
-                open={open.has(row.key)}
-                onToggle={() => setOpen((o) => toggle(o, row.key))}
-                onTurn={setTurn}
-              />
-            </li>
-          );
-        })}
-      </ol>
-      {more ? (
-        <More key={events.length} error={moreError} onMore={onMore} />
-      ) : (
-        visible.length === 0 && (
-          <p className="py-16 text-center text-[13px] text-muted">
-            Nothing matches.
-          </p>
-        )
-      )}
+        <div className="pr-4 md:pr-6">
+          <ol className="mt-2">
+            {visible.map((row, i) => {
+              const newer = visible[i - 1];
+              const older = visible[i + 1];
+              const newDay = !newer || dayLabel(newer.at) !== dayLabel(row.at);
+              return (
+                <li
+                  key={row.key}
+                  className="[content-visibility:auto] [contain-intrinsic-size:auto_44px]"
+                >
+                  {newDay && (
+                    <div className="mt-5 mb-1 pl-[104px] text-[11.5px] font-medium tracking-wide text-faint uppercase">
+                      {dayLabel(row.at)}
+                    </div>
+                  )}
+                  <EventRow
+                    row={row}
+                    delta={older ? gap(row.at - older.at) : ""}
+                    open={open.has(row.key)}
+                    onToggle={() => setOpen((o) => toggle(o, row.key))}
+                    onTurn={setTurn}
+                  />
+                </li>
+              );
+            })}
+          </ol>
+          {more ? (
+            <More key={events.length} error={moreError} onMore={onMore} />
+          ) : (
+            visible.length === 0 && (
+              <p className="py-16 text-center text-[13px] text-muted">
+                Nothing matches.
+              </p>
+            )
+          )}
+        </div>
+      </main>
     </div>
   );
 }
@@ -321,7 +340,7 @@ function Stats({
   const k = (n: number) =>
     n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n);
   return (
-    <div className="grid grid-cols-2 gap-x-6 gap-y-3 py-5 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid grid-cols-2 gap-x-4 gap-y-3 px-2 sm:grid-cols-3 md:grid-cols-2">
       {stat(
         "Model",
         overview.model
@@ -333,6 +352,9 @@ function Stats({
       {stat("Errors", String(errors), errors ? "text-danger" : undefined)}
       {stat("Tokens in / out", `${k(input)} / ${k(output)}`)}
       {stat("Cost", cost ? `$${cost.toFixed(4)}` : "–")}
+      <div className="col-span-full text-[11.5px] text-faint">
+        Snapshot {new Date(overview.generatedAt).toLocaleString()}
+      </div>
     </div>
   );
 }
