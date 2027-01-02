@@ -63,6 +63,31 @@ export async function readTranscript(
   options: { before?: number; from?: number; limit?: number } = {},
 ) {
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
+  let page = await readPage(conversation, mailbox, { ...options, limit });
+  let { items, turns } = page;
+  while (items.length < limit && page.before !== null) {
+    page = await readPage(conversation, mailbox, {
+      ...options,
+      before: page.before,
+      limit,
+    });
+    items = [...page.items, ...items];
+    turns = { ...page.turns, ...turns };
+  }
+  return {
+    items,
+    turns,
+    before: page.before,
+    waiting: options.before === undefined ? await mailbox.waiting() : [],
+  };
+}
+
+async function readPage(
+  conversation: Conversation,
+  mailbox: Mailbox,
+  options: { before?: number; from?: number; limit: number },
+) {
+  const { limit } = options;
   const entries: EntryRecord[] = [];
   let more = false;
   const window = windowOf(options);
@@ -170,7 +195,6 @@ export async function readTranscript(
     items: items.filter((i) => !i.turnId || !quiet.has(i.turnId)),
     turns: Object.fromEntries(turns),
     before: more ? (entries[0]?.id ?? null) : null,
-    waiting: options.before === undefined ? await mailbox.waiting() : [],
   };
 }
 
